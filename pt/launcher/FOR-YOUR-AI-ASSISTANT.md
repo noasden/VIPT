@@ -1,0 +1,286 @@
+# VODKA path tracing 0.3.0 (made on VODKA 0.9.2): instructions for an AI assistant
+
+You are helping someone who already has the game (the Xbox build, run by VODKA) and a working **VODKA 0.9.2 or 0.9.1** with its shaders already compiled (0.9.2 uses the shaders of 0.9.1 as they are). This pack is a separate copy of VODKA 0.9.2, changed so that path tracing replaces the game's lighting. It contains no game, no save, no shader cache, and none of the files of NVIDIA, Microsoft and SDL that VODKA needs (see "The files of NVIDIA, Microsoft and SDL").
+
+The person can also do everything alone by double-clicking `Play.cmd`: the same steps happen, with questions on screen. `README.txt` explains that way.
+
+## What to do
+
+1. Extract the zip (see "Where to extract it").
+2. Check that VODKA is closed. If it is open, ask the person to save and close it. Do not close it yourself.
+3. Check, without writing anything:
+
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\launch.ps1 -Check
+   ```
+
+   Read everything it prints: folders, the save it takes, what it would download, and the list of settings that will change (before -> after). Show that list to the person. If something has to be downloaded, tell them what, from whom and how large, and wait for their yes: the next step does it without asking.
+4. If a yellow line says a more recent save exists elsewhere, **ask the person which one they want**. Do not choose for them. If a yellow line is about the cache, use the one their VODKA uses.
+5. Install. This fetches the missing files, saves their settings, copies their save, sets the path tracing settings and copies their key bindings. It starts nothing. Without `-Resolution`, it takes the resolution of the screen:
+
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\launch.ps1 -Install -Preset normal -Image quality
+   ```
+
+6. Tell the person where their settings were saved (the script prints the folder), then ask them to double-click `Play.cmd`.
+
+## Rules
+
+- Do not change their original VODKA, its settings, its save or the game's folder. The pack works on a **copy**, in `data\`.
+- Only one VODKA open at a time. Ask before closing the game: unsaved progress would be lost.
+- If you start the game yourself, go through `explorer.exe`, or it may close together with you:
+
+  ```powershell
+  explorer.exe "D:\VODKA-PathTracing\Play.cmd"
+  ```
+
+- `vodka.exe` is not signed: Windows may show a warning. That is the person's decision. Do not work around the antivirus.
+- On the title screen, the game waits for the person to press F. It is not frozen.
+
+## The files of NVIDIA, Microsoft and SDL
+
+`nvngx_dlss.dll`, `nvngx_dlssd.dll` (Ray Reconstruction), `D3D12Core.dll` and `SDL3.dll` have their own licences and are not in the zip. The launcher copies those the person's VODKA already has, then runs `vodka-0.9.2\scripts\get-runtimes.ps1`, VODKA's own script. That one checks all four (SHA-256, signature) and downloads the missing ones, or those of another version, from GitHub (NVIDIA, SDL) and NuGet (Microsoft): 140 MB at most. Without internet, VODKA's own launcher can install them beforehand: System, Runtimes, with Ray Reconstruction.
+
+## Where to extract it
+
+A simple folder, for example `D:\VODKA-PathTracing`. Not inside the game's folder, nor VODKA's. Allow about 1 GB of free space.
+
+If the person later played with their normal VODKA, their latest save is not in the pack. The script says so in yellow. To take it, add `-UseMySave`: the pack's save is put aside, not deleted.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\launch.ps1 -Install -UseMySave
+```
+
+## Coming from an older version of the pack
+
+Close the game, then copy **what is inside** the zip's folder over the old pack's folder and replace the files. `config.json`, `data\` (the progress made in the pack), `settings-backup\` and the key bindings are kept. From 0.2.8 or 0.2.9 nothing is to be set again. From version 29, the starting sharpness is updated unless the person had changed it. The old programs in `versions\` and the old `vodka-0.9.1\` folder are not used any more: offer to delete them. In a new folder instead, the pack starts again from the save of the normal VODKA, and progress made in the old pack is not in it.
+
+## The settings
+
+The pack uses the settings of the PC where the path tracing was tested. The list is in `path-tracing-settings.ini` and can be edited.
+
+- **Always set**: local shadows on the lowest value (the path tracing replaces them), global illumination on `medium` (it misbehaves a little on `low`), reflections on `high`, screen effects off (motion blur, depth of field, vignettes, heat haze).
+- **Put back to the original value, only if the person had changed them**: what the path tracing plugs into, such as ray traced shadows, volumetrics, raw reflections or Neural Rendering. Nothing else was tested.
+- **Left as they are**: HDR, FPS limit, textures, crowd, traffic, draw distance, key bindings, controller, field of view, Reflex.
+- **At every start**: the right DLSS mode, and frame generation off (never tested with the path tracing). Mods are off too.
+
+They are set once. What the person changes afterwards in the F10 menu stays.
+
+Before anything is changed, everything is copied to `settings-backup\<date>\`: `settings.ini` (the pack's copy before the change), `your-vodka-settings.ini`, the key bindings and the configuration of VODKA's launcher. The originals are never modified.
+
+To put the person's own settings back in the pack, or return to the path tracing ones:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\launch.ps1 -MySettings
+```
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\launch.ps1 -PathTracingSettings
+```
+
+With their own settings, the game may take other steps than the tested ones: if the picture is broken or the path tracing does not turn on, use `-PathTracingSettings`.
+
+### What each VODKA setting does while the path tracing is on
+
+Checked in the code. The path tracing does not override everything: it replaces the light, the shadows and the reflections **on surfaces**. The rest of the game's picture is untouched.
+
+| VODKA setting | While path tracing is on |
+|---|---|
+| Ray Reconstruction | Ignored: always on, model F (E on drivers older than 580). With F3 off, your own choice counts again |
+| Upscaler | **Must be DLSS.** With FSR, XeSS or the game's own, the path tracing pauses and F1 says so: nothing else can clean its picture |
+| Upscaler mode | Counts: it is the number of pixels that are path traced, so the setting that changes FPS the most. Use F1 or `Play.cmd` to change it, because DLAA needs the other program |
+| Upscaler sharpening, sharpening filter | Count. Sharpening also sharpens what noise is left, but no longer in flat areas |
+| Global illumination | Replaced: the rays and probes it pays for are skipped. `medium` is kept because the few steps that remain misbehave a little on `low` |
+| Local light shadows | Replaced on surfaces. The game still draws them for headlights, haze and hair: `low` saves FPS |
+| Sun shadows, sun screen-space shadows | Replaced on surfaces. The game still draws its shadow maps, which haze, hair and the far distance use |
+| Ray-traced sun, local, distant and moving shadows | Replaced: leave them on their original value, they would be paid for twice |
+| Reflections | Our rays replace what is reflected, but go through the game's last reflection steps: the quality still sets how fine those are. `high` |
+| Raw reflections, full-detail reflections | Leave on default: they change the very steps the path tracing uses |
+| Water reflection size, water lighting | Mostly replaced near the camera (sea, rivers, pools). They still count in the distance |
+| Volumetrics, fog lighting | Still the game's, with some of our light added to the haze |
+| Lighting, ray-tracing detail (BVH) | Still count: leave on default, nothing else was tested |
+| Neural Rendering, frame generation | Off: never tested together |
+| Motion blur, depth of field, vignettes, heat haze | Still count, on top of the picture. The pack turns them off, turn them back on if you like them |
+| HDR, gamma, colour filter, FPS limit, Reflex, frame pacing | Count as usual |
+| Textures, anisotropic filtering, draw distance, crowd, traffic, vehicles | Count as usual. More things on screen also make every ray slower |
+| Mods | Off in this pack |
+
+With **F3 off**, every setting counts again, *with the values the pack has set*: local shadows are then on `low`. To compare fairly with the original game, use their normal VODKA.
+
+## If a folder is empty or wrong
+
+Create or fix `config.json` next to `launch.ps1` (double every `\`), then run `-Check` again:
+
+```json
+{
+  "game": "D:\\Game\\game_scarlett_master.exe",
+  "cache": "D:\\Vodka\\cache",
+  "save": "D:\\Vodka\\data",
+  "vodka": "D:\\Vodka\\v0.9.2",
+  "resolution": "2560x1440",
+  "preset": "normal",
+  "image": "quality"
+}
+```
+
+- `cache`: the folder that **contains** `shaders`, the one their VODKA already uses. Otherwise everything is compiled again and the first start is very long. If they start VODKA with a script, look for `LARP_CACHE_DIR` in it.
+- `save`: the folder that **contains** `7952987A` (`LARP_DATA_DIR` in a script).
+- `vodka`: their VODKA folder, to copy the key bindings. Optional.
+- `image`: `quality`, `balanced`, `performance` or `dlaa` (see "Resolution").
+
+NVIDIA driver: 580 or newer recommended. Below that, the denoiser uses an older model.
+
+## In game
+
+- **F1**: the path tracing menu. State (On, Starting, Paused with the reason, Off), FPS and video memory, what the picture is made of, every key, the four profiles (applied at once) and the picture (DLSS Performance, Balanced, Quality, DLAA). The picture needs a restart: the button must be pressed twice, closes the game and starts it again through `launch.ps1`. **Unsaved progress is lost**, so save first. Mouse, keyboard or controller.
+- **F3**: path tracing on / off. Stand still for 2 or 3 seconds afterwards, the picture settles.
+- **F2**: split screen, original on the left, path tracing on the right. The path tracing must be on.
+
+If F1, F2 or F3 opened a VODKA menu, the pack puts that menu back on its original key.
+
+Wait about a minute after the save has loaded before judging the picture.
+
+## Presets
+
+They can be changed in game, in the F1 menu.
+
+| Preset | What for | State |
+|---|---|---|
+| `light` | fastest, a little more noise | Tried in game with version 29 |
+| `normal` | the best balance, recommended on every card | The one that was tested |
+| `high` | twice the paths asked for, 2500 m | Tried in game with version 29 |
+| `max` | even more, 8 bounces, 3500 m | Tried in game with version 29 |
+
+The engine tops out at about 2.5 rays per pixel at 1440p quality (2 at 4K performance): `high` and `max` ask for more but do not get all of them, and `max` is not always closer to the truth than `normal`. Start with `normal`, then try the others if there are FPS to spare.
+
+## Resolution
+
+The launcher and the F1 menu offer the same pictures, and pick the right program by themselves:
+
+| Picture | Program | 1920x1080 | 2560x1440 | 3440x1440 | 3840x2160 |
+|---|---|---|---|---|---|
+| `-Image quality` (recommended) | `versions\vodka-pt-0.3.0.exe` | DLSS quality | DLSS quality | DLSS balanced | DLSS performance |
+| `-Image balanced` | the same | DLSS balanced | DLSS balanced | DLSS balanced | DLSS performance |
+| `-Image performance` | the same | DLSS performance | DLSS performance | DLSS performance | DLSS performance |
+| `-Image dlaa` | `versions\vodka-pt-0.3.0-dlaa.exe` | DLAA | DLAA | DLAA | refused, too heavy |
+
+DLAA renders 2.25 times as many pixels as quality: far fewer FPS, and about 1.2 GB more video memory. On a 16 GB card, quality is the picture to compare it with first.
+
+The standard program handles at most 2.1 million pixels per frame. If DLAA is chosen in F10 instead of F1 at 1440p (3.7 million), the path tracing pauses, the game's own light comes back and F1 says why.
+
+To change the resolution: `-Resolution 3840x2160`, or `resolution` in `config.json`.
+
+## Sharpness
+
+Both sharpness settings are free, in the F10 menu, Picture page:
+
+- **Upscaler sharpening**: works at once. Starts at 0.3 with DLSS, off with DLAA.
+- **Texture sharpness**: works at the next start. Starts at `sharp` with DLSS, `soft` with DLAA.
+
+The launcher sets these starting values only when the kind of picture changes, and never touches a value chosen by hand.
+
+Version 29 started at 0.5 and 0.2. On test scenes, that sharpening alone added about a quarter more grain: it was the main cause of the "film grain" look, more than the materials. It is lower now, and flat areas are no longer sharpened.
+
+**Still grainy**: first turn "Upscaler sharpening" off, then set "Texture sharpness" to `soft` and start again, then try `relief=0` in `control.txt`. Note which of the three worked.
+
+## What the path tracing does
+
+- **Light**: sun, sky, lamps and up to 8 bounces, with a memory of the light kept in the scenery, and light paths reused from one pixel to the next (ReSTIR). Rays go more often where light was already found.
+- **Shadows**: from the sun and the lamps, fine through foliage, on characters too, with contact shadows that start exactly at the surface.
+- **Reflections**: our own rays, windows included. Vehicles keep their real paint, patterns and varnish in them.
+- **Materials**: satin, velvet, curtains, brushed metal, facades and paint follow the game's own rules of colour and relief.
+- **Water** (sea, rivers, pools): full resolution reflections, sun shadows, waves lit by the way they lean, and near the camera a ray goes through the water to the ground.
+- **Denoiser**: NVIDIA Ray Reconstruction.
+
+Still worked out by the game: headlights and tail lights of vehicles (on purpose), part of the water's colour and the sun's glints on it, the lighting of smoke particles and hair, clouds.
+
+## What is new in 0.3.0
+
+- **F1 opens the menu.** Before, it did nothing as soon as another window had been in front of the game since the start, which was nearly always.
+- The programs are compiled with the optimisations of VODKA's own releases.
+- The files of NVIDIA, Microsoft and SDL are fetched instead of being in the zip.
+- The picture and the settings are those of 0.2.9.
+
+All versions: `pt/CHANGELOG.md` in the source code.
+
+## What was tested, and what was not
+
+**Outside the game, on an RTX 3060 Ti (8 GB)**: the light, the noise and the speed on test scenes, compared with the version before and with a reference picture; the wave light on a made-up pier; a control picture on the card with Direct3D's own checks; the project's automatic tests; this launcher.
+
+**Not seen in the real game yet**: the F1 menu since its repair (the repair is proven by an automatic test) and its restart button, the screens of 0.2.9 (tested on a made-up screen, on the card, through the real code), and from 0.2.8 the wave light under piers and the foam.
+
+**Seen in game with version 29**: beach and pool by day, the entrance of a hotel at night, on the RTX 3060 Ti at 1440p DLSS quality, 11 to 18 FPS depending on the place (its 8 GB of video memory are full, which slows everything down). DLAA at 1440p was run on an RTX 5080: about 22 FPS.
+
+**Seen in game with earlier versions only**: interiors, vehicle reflections, materials, rain.
+
+**Never tested**: frame generation, mods, other cards.
+
+## Known problems
+
+- From far away, facades are a little smoother than in the original game.
+- A white marble floor reflects lanterns too little.
+- The colour of tinted windows is not always exact.
+- Vehicle reflections do not show dirt or every sticker.
+- At night, a character seen from behind can be very dark.
+- Noise and blur are possible where many lights change in smoke (night club).
+- Noise can be seen on characters' clothes, on the shadow side.
+- Waves do not cast shadows on each other.
+- At the hotel pool, by day, a large square shadow covers part of the terrace although nothing on screen casts it: the rays hit an invisible plate of the far scenery.
+- A slight flicker can remain in the dark: corners of interiors, dusk, many coloured lamps at once.
+- Someone reported that Ray Reconstruction "sometimes breaks". It was not reproduced: in the logs of the test PC it only restarts when F3 is pressed, which takes about a tenth of a second. If it happens, keep `game.err` and note whether path tracing was on.
+
+## Checking that it works
+
+The folder of the last start is written in `logs\latest.txt`. In its `game.err`:
+
+- `PT full: first frame`: the path tracing is running.
+- `switched denoiser ... to="Ray Reconstruction"`: NVIDIA's denoiser is on. It is required.
+- `PT full: pipeline refused` or `own pipelines refused`: a step was refused, and all or part of the effect is missing. Keep the log.
+- `times between presents`: the speed. `median 33.4` means 33.4 ms per frame, so 30 FPS.
+
+These logs contain folder names of the person's PC: ask before sending them to anyone.
+
+## Tuning without restarting
+
+The `control.txt` file in the folder of the last start is read all the time. Write `key=value` pairs separated by spaces, then look at the game. The profiles of the F1 menu write there too. A key removed from the file keeps its last value: to go back, write the old value again. To keep a setting, change the `values` of the preset in `launch.ps1` (the F1 menu keeps the original ones).
+
+| Key | Effect | light | normal | high | max |
+|---|---|---|---|---|---|
+| `samples` | rays asked per pixel (1 to 16). Beyond about 2.5 per pixel at 1440p quality, the engine gives fewer | 1 | 1 | 2 | 4 |
+| `bounces` | light bounces (1 to 8) | 3 | 6 | 6 | 8 |
+| `picks` | lamps tried per pixel (1 to 8) | 1 | 1 | 2 | 4 |
+| `cells` | pieces of the light memory worked out again each frame, in thousands (1 to 128) | 32 | 48 | 96 | 128 |
+| `half` | 1 = every other pixel worked out each frame | 1 | 0 | 0 | 0 |
+| `reach` | longest light ray, in m | 1200 | 2000 | 2500 | 3500 |
+| `sunreach` | how far something can hide the sun, in m | 1200 | 2000 | 2500 | 3500 |
+| `restir` | memory of the light paths: 2 to the power n frames (0 to 5), 0 = off | 1 | 1 | 1 | 1 |
+| `share` | neighbours whose path a pixel reuses (0 to 4) | 2 | 2 | 2 | 2 |
+| `cache` | 0 = without the light memory | 1 | 1 | 1 | 1 |
+| `hints` | 0 = rays not guided | 1 | 1 | 1 | 1 |
+| `strength` | strength of the path traced light (0 to 4) | 1 | 1 | 1 | 1 |
+| `mirrors` | 0 = the game's reflections instead of ours | 1 | 1 | 1 | 1 |
+| `glass` | windows: 1 = our rays, 0 = the game's | 1 | 1 | 1 | 1 |
+| `water` | water: 1 = our rays, 2 = every other pixel (faster), 0 = the game's | 1 | 1 | 1 | 1 |
+| `wet` | strength of what the water reflects (0 to 15), 1 = as in the game | 1.1 | 1.1 | 1.1 | 1.1 |
+| `drown` | darkness of the sun's shadows and relief of the waves on the water (0 to 15), 0 = none | 0.5 | 0.5 | 0.5 | 0.5 |
+| `see` | transparency of the water near the camera (0 to 1), 0 = the game's. Setting it to 0 gives FPS back when water fills the screen | 0.22 | 0.22 | 0.22 | 0.22 |
+| `look` | for finding a fault: 1 paints the water by what becomes of its shadow | 0 | 0 | 0 | 0 |
+| `glints` | our glints of the sun on top of the game's (0 to 15) | 0 | 0 | 0 | 0 |
+| `relief` | relief of the surfaces told to the denoiser (0 to 1) | 1 | 1 | 1 | 1 |
+| `fog` | strength of our light in the haze (0 to 8) | 1 | 1 | 1 | 1 |
+
+- **Too slow**: go from `max` to `high`, then `normal`. Only then the `light` preset, or a lower resolution.
+- **The light flickers in patches**: `cells=128`. If nothing changes, try `cache=0` to know whether the light memory is the cause.
+- **Trails, or light that stays after a change**: `restir=0`, then `share=0`, one after the other to know which one is the cause.
+- **Picture too sharp or not enough**: see "Sharpness" above.
+
+## If the game crashes
+
+1. Read the end of `game.err`. `device removed` or a lack of video memory: take the `light` preset, or a lower resolution.
+2. Check that their original VODKA still works. If it crashes too, the problem does not come from the pack.
+3. Update the NVIDIA driver (the person does it themselves).
+4. To undo everything: delete the pack's folder, after asking whether they want to keep the save in `data\`. Their VODKA, its settings and its save were never touched. Only the shader cache, which is shared, may have received extra files.
+
+## Source code
+
+GPL-3.0, like VODKA. The complete source code of this version is in `source\`. How it works and how to build it: `pt/README.md` in there.
