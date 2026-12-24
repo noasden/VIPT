@@ -15,11 +15,11 @@ Path traced lighting for the console version of the game, on PC. An unofficial v
 - Windows 10 or 11, and the game running with VODKA 0.9.2 or 0.9.1.
 - About 1 GB of free space.
 
-**Performance.** On an RTX 3060 Ti at 1440p DLSS Quality it ran at 11 to 18 FPS depending on the place, where the original holds 30. On an RTX 5080 at 1440p DLAA, about 22 FPS. Both were measured with earlier versions. Lighter profiles and DLSS modes help. AMD and Intel cards cannot run it: it depends on Ray Reconstruction.
+**Performance.** On an RTX 3060 Ti at 1440p DLSS Quality it ran at 11 to 18 FPS depending on the place, where the original holds 30. On an RTX 5080 at 1440p DLAA, about 22 FPS, with an earlier version. Lighter profiles and DLSS modes help. AMD and Intel cards cannot run it: it depends on Ray Reconstruction.
 
 ## Install
 
-1. Download `VODKA-PathTracing-0.3.0.zip` from this repository's **Releases** and extract it into a normal folder, not the game's nor VODKA's.
+1. Download `VODKA-PathTracing-0.3.3.zip` from this repository's **Releases** and extract it into a normal folder, not the game's nor VODKA's.
 2. Save your game and close VODKA.
 3. Double-click `Play.cmd` and press Enter to accept the recommended answers.
 
@@ -36,7 +36,7 @@ With an AI assistant such as Claude Code or Codex, open the folder and say: *"Re
 | **F1** | Path tracing menu: state, FPS, video memory, profiles, and a restart in another DLSS mode |
 | **F2** | Split screen: the original on the left, path tracing on the right |
 | **F3** | Path tracing on or off |
-| **F10** | VODKA's own settings |
+| **F10** | VODKA's own settings. Its last tab, **Path tracing**, has what F1 offers and works with a controller |
 
 Four profiles, changed at once in F1. **Normal** is the one that was tested the most.
 
@@ -62,10 +62,11 @@ Still the game's own: vehicle lights, smoke, hair, clouds, the haze (with some o
 
 **Image**
 
-- Slight flicker can remain in dark scenes and where many coloured lights overlap. Reduced in 0.2.8.
+- Slight flicker can remain in dark scenes and where many coloured lights overlap. Reduced again in 0.3.3.
 - Residual noise on clothes in the shade, in smoke, and on pale walls lit by many coloured lights.
 - Distant facades are slightly softer than in the original.
 - Tinted glass can be slightly off in colour.
+- At night, water does not mirror the lit windows of distant towers.
 - Vehicles seen in reflections lack dirt and some decals.
 
 **Performance and compatibility**
@@ -76,13 +77,13 @@ Still the game's own: vehicle lights, smoke, hair, clouds, the haze (with some o
 
 **Needs more testing**
 
-- Boats and piers (flicker, changed in 0.2.8), screens in reflections (fixed in 0.2.9), rain and haze at night.
+- Boats and piers (flicker, changed in 0.2.8), screens in reflections (fixed in 0.2.9), Max in DLAA (made faster in 0.3.3), rain and haze at night.
 
 Report anything else in the **Issues** tab, with your card, the profile and a screenshot.
 
 ## The code
 
-**All of the source code is in this repository**: the engine in Rust, the shaders in HLSL, the F1 menu, the launcher, the checks and the scripts that build and package it, on top of the complete source of VODKA 0.9.2, which is the first commit. The zip in Releases holds the same source once more, in `source\`. The compiled shaders (`*.dxil`) that lie next to their sources are only there so that `cargo build` works at once: `pt\shaders.ps1` makes them again from the sources.
+**All of the source code is in this repository**: the engine in Rust, the shaders in HLSL, the menus, the launcher, the checks and the scripts that build and package it, on top of the complete source of VODKA 0.9.2, which is the first commit. The zip in Releases holds the same source once more, in `source\`. The compiled shaders (`*.dxil`) that lie next to their sources are only there so that `cargo build` works at once: `pt\shaders.ps1` makes them again from the sources.
 
 What is not here, because it is not ours to give: the game and its files, and the libraries of NVIDIA, Microsoft and SDL.
 
@@ -154,7 +155,7 @@ A ray that lands somewhere has to know what is there. `rules.hlsli` says for eac
 | [`full_pt/glass.hlsl`](../crates/larp-gpu/src/full_pt/glass.hlsl), [`pane.hlsl`](../crates/larp-gpu/src/full_pt/pane.hlsl) | 590 | Glass and water |
 | [`full_pt/instead.hlsl`](../crates/larp-gpu/src/full_pt/instead.hlsl) | 480 | Giving the light back to the game |
 | [`full_pt/shared.hlsli`](../crates/larp-gpu/src/full_pt/shared.hlsli) | 310 | What lies where in the buffer |
-| [`larp-overlay/src/pathtracing.rs`](../crates/larp-overlay/src/pathtracing.rs), [`larp-hle/src/settings/menu/pathtracing.rs`](../crates/larp-hle/src/settings/menu/pathtracing.rs) | 720 | The F1 menu: how it looks, what it does |
+| [`larp-overlay/src/pathtracing.rs`](../crates/larp-overlay/src/pathtracing.rs), [`larp-hle/src/settings/menu/pathtracing.rs`](../crates/larp-hle/src/settings/menu/pathtracing.rs) | 720 | The menus: how F1 looks, what F1 and the F10 tab do |
 | [`pt/`](../pt) | 980 | Build, checks, package, launcher and its tests |
 
 The rest of VODKA is as its authors wrote it, but for some 430 lines in 16 files, most of them in `rr/convert.rs`. Everything that was changed or added: `git diff base-0.9.2`.
