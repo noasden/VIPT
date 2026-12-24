@@ -12,6 +12,33 @@ pub const PROFILES: [(&str, &str, &str); 4] = [
     ("Max", "Four paths, eight bounces", "samples=4 bounces=8 picks=4 half=0 cells=128 reach=3500 sunreach=3500 restir=1 share=2"),
 ];
 
+/// VODKA's settings that count otherwise while the path tracing is on: the key,
+/// what becomes of it, and why. `Forced on` and `Switched off` are what this code
+/// does (`wants_rr`, `cut`); `Replaced` is still worked out, then written over.
+pub const TAKEN: [(&str, &str, &str); 13] = [
+    ("ray_reconstruction", "Forced on", "Always on with path tracing, whatever you chose: nothing else cleans the grain of the rays."),
+    ("upscaler", "Must be DLSS", "With any other upscaler path tracing pauses, as Ray Reconstruction is a part of DLSS."),
+    ("global_illumination_quality", "Switched off", "The game's own bounce light is not traced: ours lights the scene. A few of its steps still run. Medium is the tested value."),
+    ("reflection_quality", "Switched off", "The game's own reflections are not traced: ours are shown. They still pass through its last steps, so High keeps them finer."),
+    ("directional_shadow_quality", "Replaced", "Sun shadows on surfaces are traced. The game still draws its own for haze, hair and the far distance."),
+    ("directional_screen_space_shadow_quality", "Replaced", "The rays already make the fine sun shadows this adds. Leave it on its default."),
+    ("local_shadow_quality", "Replaced", "Lamp shadows on surfaces are traced. Headlights, haze and hair still use the game's: Low saves some FPS."),
+    ("rt_directional_shadows", "Replaced", "Our rays stand in for these. Leave it on its default, or they are paid for twice."),
+    ("rt_local_shadows", "Replaced", "Our rays stand in for these. Leave it on its default, or they are paid for twice."),
+    ("water_lighting_quality", "Replaced nearby", "Sea, rivers and pools near you are lit by our rays. It still counts in the distance."),
+    ("frame_generation", "Keep off", "Never tested with path tracing. The launcher of the pack turns it off at each start."),
+    ("raw_reflections", "Keep off", "It changes the very steps path tracing uses. Never tested together."),
+    ("neural_rendering", "Keep off", "Never tested with path tracing."),
+];
+
+/// What becomes of this setting now, if path tracing takes it over.
+pub fn takes(key: &str) -> Option<&'static str> {
+    let c = enabled().then(|| *CONTROL.lock().unwrap_or_else(|e| e.into_inner())).filter(|c| c.on)?;
+    let how = TAKEN.iter().find(|t| t.0 == key)?.1;
+    let ours = how == "Forced on" || c.strength > 0.0 && hindered().is_none();
+    (ours && (how == "Forced on" || how == "Switched off" || how.starts_with("Replaced"))).then_some(how)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Status {
     pub on: bool,

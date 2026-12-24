@@ -75,7 +75,9 @@ void header()
 #else
         gCam = seenFrom(OFF_GLASS + 32u);
 #endif
-        if (world.Load(40) != gTick) { r = world.Load2(776); gRecordView = r.x; gRecordShift = r.y; }
+        // What the title's sun pass noted in this frame; at night there is none, and
+        // what it noted last may be long gone: the last frame's own does then.
+        if (world.Load(40) != gTick && world.Load(OFF_SILH + 16u) == gTick) { r = world.Load2(776); gRecordView = r.x; gRecordShift = r.y; }
     }
     materialHeader();
 }
@@ -862,10 +864,13 @@ void settings()
     [loop] for (uint o = 0; o < ours; o++) world.Store(OFF_SLOT + (world.Load(OFF_LAMP + o * LAMP_SIZE + 72u) & 255u) * 4u, o);
     world.Store4(OFF_CACHE, uint4(0u, 0u, world.Load2(OFF_CACHE)));
     world.Store2(OFF_RAYS, uint2(0u, world.Load(OFF_RAYS)));
-    world.Store4(OFF_RAYS + 16u, uint4(0u, 0u, 0u, world.Load(OFF_RAYS + 24u)));
-    // The reference adds up the frames for as long as the camera rests.
     Camera c = camera(gTick), k = camera(gTick ^ 1u);
     float moved = max(length(c.x - k.x) / length(c.x), max(length(c.y - k.y) / length(c.y), length(c.z - k.z) / length(c.z)));
+    // How many rays the last frame asked for says nothing of another picture: 0,
+    // not known ("waysOf").
+    bool other = !(moved < 0.5) || !(distance(c.position, k.position) < 5.0);
+    world.Store4(OFF_RAYS + 16u, uint4(0u, 0u, 0u, other ? 0u : world.Load(OFF_RAYS + 24u)));
+    // The reference adds up the frames for as long as the camera rests.
     bool rests = REFERENCE && moved < 0.003 && distance(c.position, k.position) < 0.003 && jump <= 0.05;
     world.Store(24, rests ? world.Load(24) + 1u : 0u);
 }

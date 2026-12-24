@@ -420,6 +420,13 @@ bool titleColour(uint4 head, uint record, uint instance, float u, out float3 col
     uint rule = ruleOf(number), kind = rule & 7u;
     if (kind == 0u)
     {
+        if (rule != 0u)
+        {
+            // Road signs: the board. Their letters, each drawn from a list, are left out.
+            uint board = recordWord(record, 96) + (rule >> 3);
+            colour = saturate(float3(matReal(board), matReal(board + 4u), matReal(board + 8u)));
+            return true;
+        }
         unruled(number);
         uint strange;
         if (newRow(OFF_STRANGE, 32u, 8u, 1u + number, strange))

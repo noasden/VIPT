@@ -108,7 +108,9 @@ void lampsCopy(uint3 id : SV_DispatchThreadID)
     uint4 was = world.Load4(kept), glow = world.Load4(kept + 16u);
     world.Store4(kept, uint4(asuint(whole), world.Load(0)));
     world.Store4(kept + 16u, uint4(asuint(max(rgb, 0.0)), 0u));
-    if (was.w + 1u >= world.Load(0) && distance(asfloat(was.xyz), whole) < 0.5)
+    // (not those of vehicles: a car that passes changes nothing on most of what is
+    // in sight, and all the light known there was forgotten each time one did)
+    if (!(w24 & 0xC20000u) && was.w + 1u >= world.Load(0) && distance(asfloat(was.xyz), whole) < 0.5)
     {
         float3 old = asfloat(glow.xyz);
         float part = lum(max(old, rgb)) * r2 / (dot(pos, pos) + 9.0), gone = lum(abs(old - rgb)) * r2 / (dot(pos, pos) + 9.0);

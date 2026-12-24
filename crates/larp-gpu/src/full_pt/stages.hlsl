@@ -12,7 +12,7 @@
 // later: room for PIXELS of them, so the row is done in two parts if it must.
 #include "path.hlsl"
 #define HINT_KEEP 0.9
-#define CUT_KEEP 0.98
+#define CUT_KEEP 0.9
 #define CUT_LEAST 256.0
 #include "hints.hlsli"
 
@@ -226,13 +226,29 @@ void cellsSettle(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
 float daylight() { return world.Load(60) ? smoothstep(100.0, 5000.0, lum(asfloat(world.Load3(64)))) : 0.0; }
 float hintedChance(uint hinted, float3 d, float3 n, float else_) { return hinted ? lerp(else_, hintChance(hinted, d, n), HINT_SHARE) : else_; }
 // Fewer if there was no room for all of them in the last frame: a face that
-// fills the picture, or more ways than this card's build has room for.
+// fills the picture, or more ways than this card's build has room for. What does
+// not come out even is shared between the pixels, others in each frame: rounded
+// down, a profile that asks for two or four ways had one everywhere. "aim" and
+// "settle" ask for the same pixel in the same frame and get the same answer.
 uint waysAsked(Pixel s) { return min(samples * (s.person && s.z < 14.0 ? 2u : 1u), 4u); }
-uint waysOf(Pixel s)
+// How many rays all the picture gets: what there is room for. The larger build has
+// room for more, but no pixel gets more there than the most thorough profile has
+// at 1712 x 960, where that room is its bound (2.6): a finer picture needs fewer
+// for each, not more.
+#ifdef BIG
+uint rayShare() { return clamp(gFull.x * gFull.y / 8u * 21u, 4194304u, RAYS); }
+#else
+uint rayShare() { return RAYS; }
+#endif
+uint waysOf(Pixel s, uint2 at)
 {
     uint n = waysAsked(s), all_ = world.Load(OFF_RAYS + 28u);
-    return all_ > RAYS / 32u * 31u ? max(uint(float(n) * 0.95 * float(RAYS) / float(all_)), 1u) : n;
+    if (all_ == 0u) return 1u;
+    if (all_ <= rayShare() / 32u * 31u) return n;
+    float turn = frac(52.9829189 * frac(dot(float2(at), float2(0.06711056, 0.00583715))) + float(gTick & 1023u) * 0.61803399);
+    return clamp(uint(float(n) * 0.92 * float(rayShare()) / float(all_) + turn), 1u, n);
 }
+#define NO_ROOM 0xff000000u // in place of where a pixel's rays are and how many
 bool beamsAsked() { return world.Load(OFF_SLOT + 1040u) + 1u == gTick && world.Load(896) == 1u && all(world.Load2(900) == gFull); }
 groupshared uint gsWant, gsFrom, gsAsked;
 groupshared uint gsHintPick[2], gsHint[2];
@@ -300,7 +316,7 @@ void aim(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 group 
             gSeed = hash32(index + 0x2f6b2c1du) ^ hash32(gTick >> 10u); gDimension = 0u;
             rest = recallPath(s, way, far, face, had, stands, age);
         }
-        uint count = 2u * waysOf(s), hinted = 0u;
+        uint ways = waysOf(s, id.xy), count = 2u * ways, hinted = 0u;
         float all_ = 0.0;
         uint which = hash32(index ^ gTick * 0x9e3779b9u) >> 31;
         if (!hintFits(which, its, itsNormal, z)) which = hintFits(which ^ 1u, its, itsNormal, z) ? which ^ 1u : 2u;
@@ -364,14 +380,15 @@ void aim(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 group 
             if (go) mine[n++] = uint2(index | kind << 23 | (k >> 1) << 25 | seen, packNormal(d));
         }
         if (n) InterlockedAdd(gsWant, n, at);
-        InterlockedAdd(gsAsked, n * waysAsked(s) / waysOf(s));
+        InterlockedAdd(gsAsked, (2u * n * waysAsked(s) + ways) / (2u * ways));
     }
     GroupMemoryBarrierWithGroupSync();
     if (lane == 0u) { uint from = 0u; if (gsWant) world.InterlockedAdd(OFF_RAYS, gsWant, from); gsFrom = from; if (gsAsked) world.InterlockedAdd(OFF_RAYS + 24u, gsAsked, from); }
     GroupMemoryBarrierWithGroupSync();
     if (!known) return;
-    // No room for more: this pixel does without in this frame.
-    if (gsFrom + gsWant > RAYS) n = 0u;
+    // No room for more: this pixel does without in this frame. "settle" has to know
+    // it from one whose rays found nothing, or it learns that it is dark there.
+    if (gsFrom + gsWant > RAYS) { world.Store(OFF_THRU + index * 4u, NO_ROOM); return; }
     at += gsFrom;
     world.Store(OFF_THRU + index * 4u, at | n << 24);
     [loop] for (uint i = 0; i < n; i++)
@@ -547,8 +564,9 @@ void settle(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 gro
     float3 way = s.n, had = 0.0, face = -s.n;
     float far = 0.0, stands = 0.0, age = 0.0;
     bool past = o.keep && recallPath(s, way, far, face, had, stands, age);
+    uint many = waysOf(s, id.xy), row = world.Load(OFF_THRU + index * 4u), first = row & 0xffffffu, count = row >> 24;
     bool rest = HALF_OF_THEM && past && ((id.x ^ id.y ^ gTick) & 1u);
-    uint many = waysOf(s), row = world.Load(OFF_THRU + index * 4u), first = row & 0xffffffu, count = row >> 24;
+    if (row == NO_ROOM) { rest = true; count = 0u; }
     uint hinted = USE_HINTS ? world.Load(OFF_HINTED + index * 4u) : 0u;
     // What is known of the place: each pixel asks for itself, here or right
     // beside. The hint its rays went by is that of all its tile, and would
@@ -671,8 +689,9 @@ void settle(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 gro
 #define CHOICE_OPEN 23u      // from this bit on what "look" found: the way, 4 + 4 lamps
 uint slots()
 {
+    // As many as there is room for. (written so: other ways cost 0.3 ms)
     uint n = clamp(picks & 255u, 2u, 4u);
-    return (16u + 8u * n) * (gFull.x * gFull.y) > PIXELS * 32u ? 2u : n;
+    return (16u + 8u * n) * (gFull.x * gFull.y) > PIXELS * 32u ? (n == 4u && 40u * (gFull.x * gFull.y) <= PIXELS * 32u ? 3u : 2u) : n;
 }
 uint choiceAt(uint index) { return OFF_RAYS + 64u + index * (16u + 8u * slots()); }
 uint packLamp(uint i, float w) { return i | (asuint(clamp(w, 0.0, 1e30)) >> 7) << 8; }
@@ -1179,6 +1198,8 @@ void seenKeep(uint k, uint at)
 // falls on a tile is known better from the last frames: the pixels keep what makes
 // them different from one another, and all together give that much.
 #define EVEN_LONG 14.0
+#define STRAY_LONG 8.0
+uint evenStray(uint2 tile, uint width, uint side) { return evenAt(tile, width, 2u) + 8u + side * 4u; }
 uint evenPart(uint index) { return choiceAt(index); } // the choices are done with
 bool evenFlat(float3 p, float3 at, float3 facing_) { return abs(dot(p - at, facing_)) < 0.01 + 0.004 * length(at); }
 bool evenLike(float3 p, float3 n, float3 at, float3 facing_) { return dot(n, facing_) > 0.94 && evenFlat(p, at, facing_); }
@@ -1228,7 +1249,7 @@ void evenFind(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 g
     Camera old = camera(side ^ 1u);
     axes(old);
     float3 moved = gCam.position - old.position, p = gsAt + moved, before = 0.0;
-    float deep = dot(p, gZ), all_ = 0.0, frames = 0.0;
+    float deep = dot(p, gZ), all_ = 0.0, frames = 0.0, strays = 0.0;
     float2 was = (float2(dot(p, gX), -dot(p, gY)) / max(deep, 1e-4) * 0.5 + 0.5) * float2(gFull) / 8.0 - 0.5, f = frac(was);
     int2 first = int2(floor(was));
     if (deep > 0.05)
@@ -1244,18 +1265,26 @@ void evenFind(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 g
             if (!evenLike(gsAt, gsFacing, there, unpackNormal(v.w))) continue;
             float w = ((i & 1u) ? f.x : 1.0 - f.x) * ((i >> 1) ? f.y : 1.0 - f.y) + 1e-3;
             before += float3(f16tof32(v.x & 65535u), f16tof32(v.x >> 16), f16tof32(v.y & 65535u)) * w; frames += many * w; all_ += w;
+            strays += f16tof32(world.Load(evenStray(uint2(q), gFull.x, side ^ 1u))) * w;
         }
     if (all_ > 0.0)
     {
-        before *= gCam.exposure / (all_ * max(old.exposure, 1e-20)); frames /= all_;
-        // More than chance makes: the light changed.
-        if (abs(lum(before) - l) > 3.0 * chance + 0.08 * l) frames = min(frames, 2.0);
+        float as_ = gCam.exposure / (all_ * max(old.exposure, 1e-20));
+        before *= as_; strays *= as_; frames /= all_;
+        // More than chance makes: the light changed. A light that few rays find is not
+        // in most frames, and those 64 pixels alike look sure of it: by how much this
+        // tile strays from one frame to the next has to be remembered. A real change
+        // adds no more to that than what was allowed, and is still followed at once.
+        float off = abs(lum(before) - l), free = 3.0 * max(chance, strays) + 0.08 * l;
+        if (off > free) frames = min(frames, 2.0);
+        strays = lerp(strays, min(off, free), 1.0 / STRAY_LONG);
         now = lerp(before, now, 1.0 / (frames + 1.0));
         frames = min(frames + 1.0, EVEN_LONG);
     }
     else frames = 1.0;
     uint3 h = f32tof16(min(now, 65000.0));
     world.Store4(to, uint4(h.x | h.y << 16, h.z | f32tof16(frames) << 16, asuint(gsDeep), packNormal(gsFacing)));
+    world.Store(evenStray(group.xy, gFull.x, side), f32tof16(min(strays, 60000.0)));
     // By how much the pixels have to change to give that.
     float3 least = 0.02 * (lum(now) + lum(have)) + 1e-9, by = clamp((now + least) / (have + least), 0.4, 2.5);
     h = f32tof16(lerp(1.0, by, saturate((frames - 1.0) / 4.0)));

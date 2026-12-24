@@ -1571,7 +1571,9 @@ mod tests {
         // In front, behind, level, just behind, no surface, no roughness, and two that are no depth.
         let depths = [0.5, 0.1, 0.2, 0.1997, 0.5, 0.5, f32::NAN, f32::INFINITY];
         let is_water = [true, false, true, false, false, false, false, false];
-        let texel = |x: usize| if x == 4 { [0, 0, 0, 20] } else { [90, 91, 92, if x == 5 { 0xc0 } else { 20 }] };
+        // Calm water, which has no colour of its own; the third is foam, which is white.
+        let gloss = |x: usize| [6, 6, 30, 6, 6, 0xc0, 6, 6][x];
+        let texel = |x: usize| if x == 4 { [0, 0, 0, 6] } else { [90, 91, 92, gloss(x)] };
         let title_surface = texture(size, super::super::water::SURFACE, (0..ROW).flat_map(texel).collect());
         let title_depth = texture(size, super::super::water::DEPTH, floats(depths));
         let scene_depth = texture(size, super::super::water::DEPTH, floats([0.2; ROW]));
@@ -1604,7 +1606,9 @@ mod tests {
         submit_and_wait(device, &list);
         for (scene, wet, albedo, hit) in seen {
             let case = format!("scene hit {scene}, wet {wet}");
-            let water: [bool; ROW] = first_of(&albedo, 8).map(|red| red == 0.0);
+            // (the title's own colour in the test is 1)
+            let red = first_of(&albedo, 8);
+            let water: [bool; ROW] = std::array::from_fn(|x| if x == 2 { (0.5..0.7).contains(&red[x]) } else { red[x] == 0.0 });
             assert_eq!(water, if wet { is_water } else { [false; ROW] }, "{case}");
             if let Some(hit) = hit {
                 let expected: [f32; ROW] = std::array::from_fn(|i| if water[i] { 0. } else { expected_hit[i] });
