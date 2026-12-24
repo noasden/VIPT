@@ -7,6 +7,7 @@ mod controls;
 mod framegen;
 mod input;
 mod mouse;
+mod pathtracing;
 pub(crate) mod pointer;
 mod view;
 

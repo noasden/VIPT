@@ -10,7 +10,7 @@ use pointer::Pointer;
 
 // Run tests that touch the camera, GPU settings or live controls in a fresh
 // process. Never let a test initialize the player's bindings store.
-fn isolated(extra: &[(&str, &str)]) -> bool {
+pub(super) fn isolated(extra: &[(&str, &str)]) -> bool {
     const CHILD: &str = "LARP_TEST_MENU_CHILD";
     let current = std::thread::current();
     let name = current.name().unwrap();
@@ -42,6 +42,10 @@ fn open_menu() -> State {
         live: false,
         applied: None,
     }
+}
+
+pub(super) fn closed_menu() -> State {
+    State { menu: Menu::default(), ..open_menu() }
 }
 
 fn select(s: &mut State, tab: Tab, item: Item) {

@@ -2,6 +2,7 @@
 //! Run `cargo run -p larp-overlay --example preview -- ember 1.25 output`.
 //! A theme may also be a full launcher theme string. The same scale applies to every view.
 
+use larp_overlay::pathtracing::{Choice, PathTracingView, Target};
 use larp_overlay::perf::{Cpu, FrameGeneration, FrameWarp, Full, Lows, Pipelines};
 use larp_overlay::settings::{Control, Info, Row, Setting, Status, Tag};
 use larp_overlay::{KeyHint, Limiter, Notice, PerfView, Picture, Pool, SettingsView, Theme, Vram};
@@ -26,6 +27,50 @@ fn main() -> Result<(), Box<dyn Error>> {
     let folder = Path::new(folder);
     fs::create_dir_all(folder)?;
     let save = |name: &str, picture: Picture| png(&folder.join(format!("{name}.png")), &picture);
+
+    let choices = |of: &[(&str, &str)]| of.iter().map(|(name, line)| Choice { name: (*name).into(), line: (*line).into() }).collect();
+    let pairs = |of: &[(&str, &str)]| of.iter().map(|(a, b)| ((*a).into(), (*b).into())).collect();
+    let mut traced = PathTracingView {
+        version: "0.3.0 for VODKA 0.9.2".into(),
+        on: true,
+        running: true,
+        hindered: None,
+        split: false,
+        fps: Some(24.6),
+        vram: Some(Vram { used: 6_990_000_000, budget: 7_130_000_000, ..Default::default() }),
+        stats: pairs(&[
+            ("Rendered at", "1712 x 960"), ("Shown at", "2560 x 1440"), ("Upscaling", "DLSS Quality"),
+            ("Denoiser", "Ray Reconstruction"), ("Paths a pixel", "1, up to 6 bounces"),
+            ("Graphics card", "98 % busy"),
+        ]),
+        profiles: choices(&[
+            ("Light", "Fastest, a little more noise"), ("Normal", "Recommended"),
+            ("High", "Two paths a pixel, more reach"), ("Max", "Four paths, eight bounces"),
+        ]),
+        profile: Some(1),
+        pictures: choices(&[
+            ("Performance", "1280 x 720, most FPS"), ("Balanced", "1484 x 835"),
+            ("Quality", "1712 x 960, recommended"), ("DLAA", "2560 x 1440, 12 GB cards"),
+        ]),
+        picture: Some(2),
+        picked: 2,
+        launcher: true,
+        keys: pairs(&[
+            ("F1", "This menu"), ("F2", "Side by side"), ("F3", "Path tracing on or off"), ("F6", "Free the cursor"),
+            ("F7", "First person"), ("F9", "Performance panel"), ("F10", "VODKA settings"), ("F11", "Dismiss a warning"),
+        ]),
+        focus: Some(Target::Profile(1)),
+        ..Default::default()
+    };
+    save("f1", traced.draw(scale, 80))?;
+    traced.on = false;
+    traced.split = true;
+    traced.picked = 3;
+    traced.sure = true;
+    traced.focus = Some(Target::Relaunch);
+    traced.hover = Some(Target::Profile(2));
+    traced.status = Some(("Path tracing off".into(), false));
+    save("f1-restart", traced.draw(scale, 80))?;
 
     let warning = Notice::Warning {
         headline: "VRAM nearly full, 7.1 of 7.2 GB".into(),
