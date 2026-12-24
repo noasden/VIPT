@@ -132,6 +132,9 @@ pub fn ask(on: Option<bool>) {
 }
 
 pub fn asked() -> bool {
+    if crate::full_pt::wants_rr() {
+        return true;
+    }
     // Nothing else cleans the title's reflections in a run with raw reflections.
     crate::rrraw::running() || own_choice()
 }
@@ -186,6 +189,9 @@ const PRESET_F: u32 = 6;
 const PRESET_F_MIN_DRIVER: u32 = 58000;
 
 pub(crate) fn preset() -> u32 {
+    if let Some(model) = crate::full_pt::rr_model() {
+        return model;
+    }
     static PRESET: OnceLock<u32> = OnceLock::new();
     *PRESET.get_or_init(|| {
         let raw = std::env::var("LARP_RR_PRESET").unwrap_or_default();
@@ -579,6 +585,11 @@ fn has_evaluated() -> bool {
     LAST_TAKEN.load(Relaxed) != 0
 }
 
+/// The last picture made was made by Ray Reconstruction.
+pub(crate) fn made_the_last() -> bool {
+    LAST_TAKEN.load(Relaxed) == 2
+}
+
 pub(crate) fn switching(by_rr: bool) -> bool {
     let want = if by_rr { 2 } else { 1 };
     let last = LAST_TAKEN.load(Relaxed);
@@ -710,6 +721,8 @@ pub(crate) struct Guides {
     pub reactive: Option<ID3D12Resource>,
     /// Raw reflections: the picture without invalid values, in place of the title's.
     pub color: Option<ID3D12Resource>,
+    /// How quickly the denoiser follows the light (the path tracer's).
+    pub quick: Option<ID3D12Resource>,
     pub specular_mv: Option<ID3D12Resource>,
     pub packed: bool,
     pub converted: bool,
@@ -905,7 +918,7 @@ pub(crate) fn gather(
             Err(why) => return fallback(&why),
         };
         // The hit distance and reactive mask are made only where their input is.
-        let convert::Outputs { albedo, specular, normals, hit, reactive, color } = made;
+        let convert::Outputs { albedo, specular, normals, hit, reactive, color, quick } = made;
         return Some(Guides {
             check,
             water,
@@ -916,6 +929,7 @@ pub(crate) fn gather(
             hit,
             reactive,
             color,
+            quick,
             specular_mv,
             packed: true,
             converted: true,
@@ -957,6 +971,7 @@ pub(crate) fn gather(
         hit,
         reactive: None,
         color: None,
+        quick: None,
         specular_mv,
         packed: map.roughness == Roughness::Packed,
         converted: false,
