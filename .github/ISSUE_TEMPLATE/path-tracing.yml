@@ -1,0 +1,44 @@
+name: Problem with the path tracing
+description: It does not start, looks wrong, flickers or is too slow.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Does it also happen with **F3 off**, or with your normal VODKA? Then it is not the path tracing.
+
+        `game.err`, in the folder named in `logs\latest.txt`, helps a lot. It contains folder names of your PC: read it before you post it. Never post files of the game.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: At the top of the F1 menu, or in the launcher's window.
+      placeholder: 0.3.0
+    validations:
+      required: true
+  - type: input
+    id: card
+    attributes:
+      label: Graphics card, video memory and driver
+      placeholder: RTX 3060 Ti, 8 GB, 621.01
+    validations:
+      required: true
+  - type: input
+    id: picture
+    attributes:
+      label: Screen resolution, picture and profile
+      placeholder: 2560x1440, DLSS Quality, Normal
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and where in the game
+      description: Place, time of day and weather. A picture with F3 on and one with F3 off are the best help.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Last lines of game.err
+      render: text
