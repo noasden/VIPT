@@ -1,4 +1,4 @@
-# VODKA path tracing 0.3.0 (made on VODKA 0.9.2): instructions for an AI assistant
+# VODKA path tracing 0.3.3 (made on VODKA 0.9.2): instructions for an AI assistant
 
 You are helping someone who already has the game (the Xbox build, run by VODKA) and a working **VODKA 0.9.2 or 0.9.1** with its shaders already compiled (0.9.2 uses the shaders of 0.9.1 as they are). This pack is a separate copy of VODKA 0.9.2, changed so that path tracing replaces the game's lighting. It contains no game, no save, no shader cache, and none of the files of NVIDIA, Microsoft and SDL that VODKA needs (see "The files of NVIDIA, Microsoft and SDL").
 
@@ -133,6 +133,7 @@ NVIDIA driver: 580 or newer recommended. Below that, the denoiser uses an older 
 ## In game
 
 - **F1**: the path tracing menu. State (On, Starting, Paused with the reason, Off), FPS and video memory, what the picture is made of, every key, the four profiles (applied at once) and the picture (DLSS Performance, Balanced, Quality, DLAA). The picture needs a restart: the button must be pressed twice, closes the game and starts it again through `launch.ps1`. **Unsaved progress is lost**, so save first. Mouse, keyboard or controller.
+- **F10, Path tracing** (the last tab): the same as F1, in VODKA's own menu, so also with a controller. It lists each VODKA setting the path tracing forces, switches off or replaces, with the reason and the person's own value.
 - **F3**: path tracing on / off. Stand still for 2 or 3 seconds afterwards, the picture settles.
 - **F2**: split screen, original on the left, path tracing on the right. The path tracing must be on.
 
@@ -151,7 +152,7 @@ They can be changed in game, in the F1 menu.
 | `high` | twice the paths asked for, 2500 m | Tried in game with version 29 |
 | `max` | even more, 8 bounces, 3500 m | Tried in game with version 29 |
 
-The engine tops out at about 2.5 rays per pixel at 1440p quality (2 at 4K performance): `high` and `max` ask for more but do not get all of them, and `max` is not always closer to the truth than `normal`. Start with `normal`, then try the others if there are FPS to spare.
+No pixel gets more than about 2.5 rays (2 at 4K performance): `max` asks for four and shares what fits between the pixels, others in each frame. `high` and `max` are each a little closer to the truth than the one before; the difference is small. Start with `normal`, then try the others if there are FPS to spare.
 
 ## Resolution
 
@@ -159,10 +160,10 @@ The launcher and the F1 menu offer the same pictures, and pick the right program
 
 | Picture | Program | 1920x1080 | 2560x1440 | 3440x1440 | 3840x2160 |
 |---|---|---|---|---|---|
-| `-Image quality` (recommended) | `versions\vodka-pt-0.3.0.exe` | DLSS quality | DLSS quality | DLSS balanced | DLSS performance |
+| `-Image quality` (recommended) | `versions\vodka-pt-0.3.3.exe` | DLSS quality | DLSS quality | DLSS balanced | DLSS performance |
 | `-Image balanced` | the same | DLSS balanced | DLSS balanced | DLSS balanced | DLSS performance |
 | `-Image performance` | the same | DLSS performance | DLSS performance | DLSS performance | DLSS performance |
-| `-Image dlaa` | `versions\vodka-pt-0.3.0-dlaa.exe` | DLAA | DLAA | DLAA | refused, too heavy |
+| `-Image dlaa` | `versions\vodka-pt-0.3.3-dlaa.exe` | DLAA | DLAA | DLAA | refused, too heavy |
 
 DLAA renders 2.25 times as many pixels as quality: far fewer FPS, and about 1.2 GB more video memory. On a 16 GB card, quality is the picture to compare it with first.
 
@@ -172,7 +173,7 @@ To change the resolution: `-Resolution 3840x2160`, or `resolution` in `config.js
 
 ## Sharpness
 
-Both sharpness settings are free, in the F10 menu, Picture page:
+Both sharpness settings are free, in the F10 menu, Graphics tab ("Sharpness" and "Texture sharpness"):
 
 - **Upscaler sharpening**: works at once. Starts at 0.3 with DLSS, off with DLAA.
 - **Texture sharpness**: works at the next start. Starts at `sharp` with DLSS, `soft` with DLAA.
@@ -194,24 +195,24 @@ Version 29 started at 0.5 and 0.2. On test scenes, that sharpening alone added a
 
 Still worked out by the game: headlights and tail lights of vehicles (on purpose), part of the water's colour and the sun's glints on it, the lighting of smoke particles and hair, clouds.
 
-## What is new in 0.3.0
+## What is new in 0.3.3
 
-- **F1 opens the menu.** Before, it did nothing as soon as another window had been in front of the game since the start, which was nearly always.
-- The programs are compiled with the optimisations of VODKA's own releases.
-- The files of NVIDIA, Microsoft and SDL are fetched instead of being in the zip.
-- The picture and the settings are those of 0.2.9.
+- **Night**: the coloured spots that came and went whenever a car passed are gone, and what windows and water mirror keeps its colours when the game is started at night.
+- **High and Max** trace the paths they promise, and Max is 12 to 13 % faster in DLAA than it would be without a bound.
+- **A Path tracing tab in F10**, with what F1 offers. It works with a controller.
+- Both menus say which of VODKA's settings path tracing forces on, switches off or replaces, and why.
 
 All versions: `pt/CHANGELOG.md` in the source code.
 
 ## What was tested, and what was not
 
-**Outside the game, on an RTX 3060 Ti (8 GB)**: the light, the noise and the speed on test scenes, compared with the version before and with a reference picture; the wave light on a made-up pier; a control picture on the card with Direct3D's own checks; the project's automatic tests; this launcher.
+**Seen in the real game with this version or the builds that led to it**, on an RTX 3060 Ti (8 GB) at 1440p DLSS quality: a beach by day, a street in the rain, the same street at dusk and at night, a park with lamps, the sea and its foam by night, shop fronts and parked cars from close up, the F10 tab, and all four profiles. 12 to 15 FPS in the street at night (its 8 GB of video memory are full, which slows everything down). Flicker measured there with `normal`: the same as in the original game.
 
-**Not seen in the real game yet**: the F1 menu since its repair (the repair is proven by an automatic test) and its restart button, the screens of 0.2.9 (tested on a made-up screen, on the card, through the real code), and from 0.2.8 the wave light under piers and the foam.
+**Outside the game, on the same card**: the light, the noise and the speed on test scenes, compared with the version before and with a reference picture, also at the size of DLAA; the project's automatic tests; this launcher.
 
-**Seen in game with version 29**: beach and pool by day, the entrance of a hotel at night, on the RTX 3060 Ti at 1440p DLSS quality, 11 to 18 FPS depending on the place (its 8 GB of video memory are full, which slows everything down). DLAA at 1440p was run on an RTX 5080: about 22 FPS.
+**Seen in game with earlier versions only**: interiors, DLAA at 1440p on an RTX 5080 (about 22 FPS), vehicle paint in reflections.
 
-**Seen in game with earlier versions only**: interiors, vehicle reflections, materials, rain.
+**Not seen in the real game yet**: the screens of 0.2.9 (tested on a made-up screen, on the card, through the real code), the wave light under piers of 0.2.8, and the bound on Max in DLAA (tested outside the game at the same size).
 
 **Never tested**: frame generation, mods, other cards.
 
@@ -225,7 +226,9 @@ All versions: `pt/CHANGELOG.md` in the source code.
 - Noise and blur are possible where many lights change in smoke (night club).
 - Noise can be seen on characters' clothes, on the shadow side.
 - Waves do not cast shadows on each other.
-- At the hotel pool, by day, a large square shadow covers part of the terrace although nothing on screen casts it: the rays hit an invisible plate of the far scenery.
+- At night, water mirrors lamps and floodlights, but not the lit windows of distant towers.
+- Outdoors, a square shadow can lie on the ground although nothing on screen casts it: the rays hit an invisible plate of the far scenery.
+- VODKA itself can say "Couldn't autosave" once in a long while, when Windows holds the save file for a moment. Hold the Retry button: the save goes through.
 - A slight flicker can remain in the dark: corners of interiors, dusk, many coloured lamps at once.
 - Someone reported that Ray Reconstruction "sometimes breaks". It was not reproduced: in the logs of the test PC it only restarts when F3 is pressed, which takes about a tenth of a second. If it happens, keep `game.err` and note whether path tracing was on.
 

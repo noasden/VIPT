@@ -85,6 +85,7 @@ One buffer holds everything: 435 MB in the standard build, 1.59 GB in the DLAA b
 | `crates/larp-gpu/src/full_pt/*.dxil` | The same, compiled for the standard build: `cargo build` works without compiling them |
 | `crates/larp-gpu/src/full_pt/menu.rs` | Profiles and state, for the menu |
 | `crates/larp-hle/src/settings/menu/pathtracing.rs`, `crates/larp-overlay/src/pathtracing.rs` | The F1 menu: what it does, and how it is drawn |
+| `crates/larp-hle/src/settings/menu/tracing_tab.rs` | The Path tracing tab of F10. The list of VODKA's settings it takes over is `TAKEN`, in `full_pt/menu.rs` |
 | `crates/larp-gpu/src/rr/convert.rs` | VODKA's guides for Ray Reconstruction, with ours: varnish, sheen, relief, foam, how far mirrored things are |
 | `pt/launcher/` | What players start |
 
@@ -117,7 +118,7 @@ To try a build, put it over `vodka-0.9.2\vodka.exe` **and** the file of the same
 | `python -I pt\check.py <game.err>` | The same, and what the game really did at a start |
 | `cargo test -p larp-gpu --lib full_pt` | The Rust side |
 | `cargo test -p larp-gpu --lib -- --ignored --exact --nocapture full_pt::tests::a_frame_on_the_card` | One frame on the real card, without the game. Set `LARP_D3D12_DEBUG=1` for Direct3D's own checks |
-| `cargo test -p larp-hle --lib pathtracing` | The F1 menu |
+| `cargo test -p larp-hle --lib tracing` | The F1 menu and the tab of F10. With `VODKA_PT_DRAW=folder` the tab is drawn there |
 | `pt\tests\launcher.ps1` | The launcher, in the home of a made-up player |
 
 `python` has to be a real one in `PATH`: the stub of the Microsoft Store makes one of VODKA's tests fail.

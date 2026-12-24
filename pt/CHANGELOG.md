@@ -2,6 +2,20 @@
 
 The version is that of the path tracing. The VODKA it is made on is given with it.
 
+## 0.3.3
+
+VODKA 0.9.2.
+
+- **Coloured spots that came and went at night.** Each vehicle that passed made the whole picture forget the light it had gathered, several times a second in a busy street. Its lamps no longer count for that. In the game, on still grass beside a road: 23 times fewer flickering squares.
+- **Windows and water at night have their colours again.** When the game was started at night, everything glass and water mirrored was grey: the list of materials was the one noted by the sun's pass, which does not run at night.
+- **Max is faster in DLAA and at high resolutions**: 12 to 13 % less time per frame on the test scenes, at 2560x1440 on an RTX 3060 Ti. No pixel gets more rays than it had at 1440p Quality, where that was already the bound. The picture is 0 to 4 % further from the reference than without that bound, about where High is. The standard program and the other profiles are as they were.
+- **High and Max trace the paths they promise.** At 1440p Quality there is no room for two or four paths in every pixel, and what was left was rounded down: both traced as many rays as each other. Now what fits is shared between the pixels, others in each frame. Max also takes three lamps a pixel instead of two. On the test scenes Max costs 1.6 to 4 ms more a frame on an RTX 3060 Ti.
+- **Dark patches after a change of picture**: when more rays were asked for than fit, the pixels left out learned that no light comes there, and High and Max stayed less exact than Normal for seconds. They now wait for their turn and keep what they knew.
+- **A Path tracing tab in F10**, the last one, with what F1 offers: on and off, side by side, profile, picture, restart, what is running. It works with a controller. F1 stays as it was. A run without path tracing has VODKA's own tabs only.
+- **Both menus say what becomes of VODKA's settings**: which are forced on, switched off, replaced or better kept off. The tab gives each one's reason and your own value, and those rows carry a "Path tracing" mark in the other tabs of F10.
+- A little less flicker near lights that few rays find.
+- Four more materials (varnished objects, a worn fabric, furry ground) and the boards of road signs have their own colours in reflections. The letters of road signs are still missing there.
+
 ## 0.3.0
 
 VODKA 0.9.2. The first version published with its source repository.

@@ -1,4 +1,4 @@
-VODKA PATH TRACING 0.3.0 (made on VODKA 0.9.2)
+VODKA PATH TRACING 0.3.3 (made on VODKA 0.9.2)
 
 Replaces the game's lighting with path tracing: sun, shadows, lamps,
 bounced light, reflections, glass and water.
@@ -40,7 +40,9 @@ F1 = path tracing menu: is it on, FPS, video memory, all the keys, the four
      restart.
 F3 = path tracing on / off
 F2 = split screen: original on the left, path tracing on the right
-F10 = VODKA's own settings
+F10 = VODKA's own settings. The last tab, Path tracing, has what F1 has, works
+     with a controller, and lists the VODKA settings the path tracing forces,
+     switches off or replaces, with the reason.
 
 YOUR FILES ARE SAFE
 This pack plays on a COPY of your save, in its "data" folder. Your VODKA,
@@ -59,7 +61,7 @@ IF SOMETHING IS WRONG
   F3 turns the path tracing off.
 - F1 says "Paused": the line under it says why. Most often the upscaler is no
   longer DLSS, or DLAA was chosen in F10 instead of F1.
-- Grainy picture: F10, Picture, "Upscaler sharpening" off (at once), or
+- Grainy picture: F10, Graphics, "Sharpness" off (at once), or
   "Texture sharpness" on soft (next start).
 - The first start is very long: your compiled shaders were not found.
   Play.cmd offers to choose VODKA's cache folder.
