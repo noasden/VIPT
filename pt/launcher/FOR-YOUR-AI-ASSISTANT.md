@@ -165,7 +165,7 @@ The launcher and the F1 menu offer the same pictures, and pick the right program
 | `-Image performance` | the same | DLSS performance | DLSS performance | DLSS performance | DLSS performance |
 | `-Image dlaa` | `versions\vodka-pt-0.3.3-dlaa.exe` | DLAA | DLAA | DLAA | refused, too heavy |
 
-DLAA renders 2.25 times as many pixels as quality: far fewer FPS, and about 1.2 GB more video memory. On a 16 GB card, quality is the picture to compare it with first.
+DLAA renders 2.25 times as many pixels as quality: far fewer FPS, and about 1.2 GB more video memory. It is for cards with 12 GB or more. With 8 GB of video memory and 16 GB of RAM both fill up: about 6 FPS, and one start out of two closed the game while it loaded. On a 16 GB card, quality is the picture to compare it with first.
 
 The standard program handles at most 2.1 million pixels per frame. If DLAA is chosen in F10 instead of F1 at 1440p (3.7 million), the path tracing pauses, the game's own light comes back and F1 says why.
 
@@ -212,7 +212,7 @@ All versions: `pt/CHANGELOG.md` in the source code.
 
 **Seen in game with earlier versions only**: interiors, DLAA at 1440p on an RTX 5080 (about 22 FPS), vehicle paint in reflections.
 
-**Not seen in the real game yet**: the screens of 0.2.9 (tested on a made-up screen, on the card, through the real code), the wave light under piers of 0.2.8, and the bound on Max in DLAA (tested outside the game at the same size).
+**Not seen in the real game yet**: the screens of 0.2.9 (tested on a made-up screen, on the card, through the real code), the wave light under piers of 0.2.8, and the bound on Max in DLAA (tested outside the game at the same size; in the game, DLAA was only seen with `normal`).
 
 **Never tested**: frame generation, mods, other cards.
 

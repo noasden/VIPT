@@ -72,6 +72,7 @@ Still the game's own: vehicle lights, smoke, hair, clouds, the haze (with some o
 **Performance and compatibility**
 
 - High GPU cost on every card. With 8 GB of video memory, the first load can freeze for up to 30 seconds.
+- DLAA is for cards with 12 GB or more. With 8 GB, and 16 GB of RAM, the game can close while it loads.
 - Ray Reconstruction: rare failures reported, not reproduced yet.
 - Frame generation and mods are untested. The launcher turns them off.
 
