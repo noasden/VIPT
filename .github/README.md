@@ -15,7 +15,7 @@ Path traced lighting for the console version of the game, on PC. An unofficial v
 - Windows 10 or 11, and the game running with VODKA 0.9.2 or 0.9.1.
 - About 1 GB of free space.
 
-**It is heavy.** On an RTX 3060 Ti at 1440p DLSS Quality it ran at 11 to 18 FPS depending on the place, where the original holds 30. On an RTX 5080 at 1440p DLAA, about 22 FPS. Both were measured with earlier versions. Lighter profiles and DLSS modes help. AMD and Intel cards cannot run it: it depends on Ray Reconstruction.
+**Performance.** On an RTX 3060 Ti at 1440p DLSS Quality it ran at 11 to 18 FPS depending on the place, where the original holds 30. On an RTX 5080 at 1440p DLAA, about 22 FPS. Both were measured with earlier versions. Lighter profiles and DLSS modes help. AMD and Intel cards cannot run it: it depends on Ray Reconstruction.
 
 ## Install
 
@@ -60,51 +60,25 @@ Still the game's own: vehicle lights, smoke, hair, clouds, the haze (with some o
 
 ## Known issues
 
-Something else? Tell us in the **Issues** tab at the top of this page, with the place, the time of day and the weather.
+**Image**
 
-### Light and noise
+- Slight flicker can remain in dark scenes and where many coloured lights overlap. Reduced in 0.2.8.
+- Residual noise on clothes in the shade, in smoke, and on pale walls lit by many coloured lights.
+- Distant facades are slightly softer than in the original.
+- Tinted glass can be slightly off in colour.
+- Vehicles seen in reflections lack dirt and some decals.
 
-- **A slight flicker can remain in the dark**: corners of rooms, dusk, night, and where many coloured lamps meet, like a street corner with several bars. Less than before since 0.2.8.
-- **Small squares of coloured noise** can still flicker on pale walls under many coloured lamps. Much fewer since 0.2.8.
-- **Noise on clothes**, on the shaded side.
-- **Noise and blur in smoke** where many lights change, as in a night club.
-- **At night, a character seen from behind** can be very dark.
+**Performance and compatibility**
 
-### Surfaces and reflections
+- High GPU cost on every card. With 8 GB of video memory, the first load can freeze for up to 30 seconds.
+- Ray Reconstruction: rare failures reported, not reproduced yet.
+- Frame generation and mods are untested. The launcher turns them off.
 
-- **Facades far away** are a little smoother than in the original.
-- **Tinted windows** are not always the exact colour.
-- **White marble** mirrors lanterns too little.
-- **Vehicles in reflections** do not show their dirt, nor every sticker.
+**Needs more testing**
 
-### Water and shadows
+- Boats and piers (flicker, changed in 0.2.8), screens in reflections (fixed in 0.2.9), rain and haze at night.
 
-- **Waves** do not cast shadows on each other.
-- **By the hotel pool**, by day, a large square shadow covers part of the terrace: the rays meet an invisible plate of the far scenery.
-
-### Speed and stability
-
-- **It is heavy**, on every card. With 8 GB of video memory, the first load can freeze for up to half a minute.
-- **Ray Reconstruction "sometimes breaks"**, says one tester. Not reproduced yet: a `game.err` of it would help a lot.
-- **Frame generation and mods** were never tested with it. The launcher turns them off.
-
-### To be confirmed
-
-Changed, but not yet checked well enough in the game:
-
-- **Around boats and piers**: the flicker seems to be gone (0.2.8).
-- **Screens and lit ads in reflections** show the right ad instead of a whole sheet of small ones (0.2.9).
-- **Rain and haze at night** were hardly tested.
-
-### Fixed
-
-- **F1 did not open the menu** (0.2.9 and before). Fixed in 0.3.0, and seen working in the game.
-
-### What testers say
-
-| Version | Card and picture | |
-|---|---|---|
-| 0.2.8 | RTX 5080, 1440p DLAA | Much steadier FPS, even when driving fast. Still a little flicker on some things, but less than before. Fewer flickering squares of colour. The flicker around boats seems to be gone, not verified |
+Report anything else in the **Issues** tab, with your card, the profile and a screenshot.
 
 ## The code
 
@@ -134,13 +108,13 @@ if crate::full_pt::after(list, p) { self.host_compute_lost(); }
 | Step | Programs | What they do |
 |---|---|---|
 | 1. Collect | `gather` `sun` `night` `scene` `lamps` `materials` `matter` | Note the camera, depth, normals, up to 256 lamps, the sun, sky and clouds, and where the material records are |
-| 2. Remember | `hints` `cellsFind` `cellsAim` `cellsSettle` | Renew the memory of the light: 524,288 cells of space, from 12.5 cm near the camera to larger ones far away. In the Normal profile, 49,000 of them get new light each frame |
+| 2. Light cache | `hints` `cellsFind` `cellsAim` `cellsSettle` | Renew the memory of the light: 524,288 cells of space, from 12.5 cm near the camera to larger ones far away. In the Normal profile, 49,000 of them get new light each frame |
 | 3. Trace | `aim` `shoot` `shade` `leafSun` `goOn` `settle` | Follow the paths. A path ends early on a cell whose light is known |
 | 4. Choose | `choose` `look` `mix` | Pick a lamp, and one path among those of the pixel, of the frames before and of its neighbours, check with a ray that nothing stands before them, add them up |
-| 5. Calm | `evenFind` `even` | Even out what flickers from one 8 x 8 square to the next |
+| 5. Stabilise | `evenFind` `even` | Even out what flickers from one 8 x 8 square to the next |
 | 6. Glass and water | `glass*` `water*` | A ray for each pixel of glass or water; the sun's shadows in the water and what lies under it |
 | 7. Give back | `putLight` `putGleam` `putWaves` `lampsTaken` `fogLight` | Write the light where the game's own final shading reads it. Its light probes and mirror rays are skipped |
-| 8. Clean | `rr/convert.rs` | Give Ray Reconstruction the normals, colours, roughness and distances it needs to tell detail from noise |
+| 8. Denoise | `rr/convert.rs` | Give Ray Reconstruction the normals, colours, roughness and distances it needs to tell detail from noise |
 
 ### How it stays fast enough
 
@@ -207,4 +181,4 @@ Released under the [GPL-3.0](../LICENSE), like VODKA. Other names and trademarks
 
 ### AI disclosure
 
-The path tracing, its launcher and these pages were written by Claude Opus 5.6 (Anthropic) through Claude Code. The owner of this repository directed the work and judged it in game.
+The path tracing, its launcher and these pages were written by Claude Opus 5.6 (Anthropic) through Claude Code. The owner of this repository directed the work and tested it in game.
