@@ -13,6 +13,7 @@ VODKA 0.9.2.
 - **Dark patches after a change of picture**: when more rays were asked for than fit, the pixels left out learned that no light comes there, and High and Max stayed less exact than Normal for seconds. They now wait for their turn and keep what they knew.
 - **A Path tracing tab in F10**, the last one, with what F1 offers: on and off, side by side, profile, picture, restart, what is running. It works with a controller. F1 stays as it was. A run without path tracing has VODKA's own tabs only.
 - **Both menus say what becomes of VODKA's settings**: which are forced on, switched off, replaced or better kept off. The tab gives each one's reason and your own value, and those rows carry a "Path tracing" mark in the other tabs of F10.
+- The tab says "High VRAM and RAM usage" when DLAA is chosen.
 - A little less flicker near lights that few rays find.
 - Four more materials (varnished objects, a worn fabric, furry ground) and the boards of road signs have their own colours in reflections. The letters of road signs are still missing there.
 

@@ -1816,6 +1816,11 @@ fn the_path_tracing_tab_does_what_f1_does() {
 
     // A picture is only kept for the restart, which asks once more.
     on(&mut s, Line::Picture);
+    // DLAA says what it costs, the others do not.
+    act(&mut s, Action::Step(1), now);
+    assert!(view::build(&mut s).info.notice.is_some_and(|n| n == "High VRAM and RAM usage."));
+    act(&mut s, Action::Step(-1), now);
+    assert_eq!(view::build(&mut s).info.notice, None);
     act(&mut s, Action::Step(-1), now);
     act(&mut s, Action::Select(Item::Tracing(Line::Relaunch)), now);
     assert_eq!(s.menu.picture, Some(1));
@@ -1842,7 +1847,8 @@ fn draw_tracing(s: &mut State) {
     use tracing_tab::Line;
     larp_gpu::path_tracing::side_by_side(false);
     (s.menu.picture, s.menu.status) = (None, None);
-    for (name, line) in [("tab", Line::Power), ("tab-forced", Line::Taken(2))] {
+    for (name, line) in [("tab", Line::Power), ("tab-forced", Line::Taken(2)), ("tab-dlaa", Line::Picture)] {
+        s.menu.picture = (line == Line::Picture).then_some(3);
         select(s, Tab::PathTracing, Item::Tracing(line));
         let mut view = view::build(s);
         for row in &mut view.rows {
@@ -1857,7 +1863,11 @@ fn draw_tracing(s: &mut State) {
             };
             row.control = Control::Fixed(value.into());
         }
-        (view.info.notice, view.status, view.fps) = (None, None, Some(24.6));
+        // Paused here, as nothing runs.
+        if line == Line::Power {
+            view.info.notice = None;
+        }
+        (view.status, view.fps) = (None, Some(24.6));
         let picture = view.draw(&larp_overlay::Theme::parse(""), 1.25);
         let mut bytes = format!("P6 {} {} 255\n", picture.width, picture.height).into_bytes();
         bytes.extend(picture.pixels.as_flattened());

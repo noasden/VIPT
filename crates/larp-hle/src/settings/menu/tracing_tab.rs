@@ -143,7 +143,10 @@ pub(super) fn info(s: &State, line: Line) -> Info {
             info.notice = Some("Start the game with Play.cmd to change it from here.".into());
         }
         Line::Picture => {
-            let (_, name, line, _) = PICTURES[wanted(s, &status)];
+            let (key, name, line, _) = PICTURES[wanted(s, &status)];
+            if key == "dlaa" {
+                info.notice = Some("High VRAM and RAM usage.".into());
+            }
             info.facts = vec![fact("Applies", "After a restart"), fact(name, line)];
         }
         Line::Taken(i) => {
