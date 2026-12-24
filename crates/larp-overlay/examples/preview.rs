@@ -31,7 +31,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let choices = |of: &[(&str, &str)]| of.iter().map(|(name, line)| Choice { name: (*name).into(), line: (*line).into() }).collect();
     let pairs = |of: &[(&str, &str)]| of.iter().map(|(a, b)| ((*a).into(), (*b).into())).collect();
     let mut traced = PathTracingView {
-        version: "0.3.0 for VODKA 0.9.2".into(),
+        version: "0.3.3 for VODKA 0.9.2".into(),
         on: true,
         running: true,
         hindered: None,
@@ -55,9 +55,16 @@ fn main() -> Result<(), Box<dyn Error>> {
         picture: Some(2),
         picked: 2,
         launcher: true,
+        takes: pairs(&[
+            ("Forced on", "Ray Reconstruction. Upscaling must be DLSS"),
+            ("Switched off", "The game's own global illumination and reflections: ours take their place"),
+            ("Replaced", "Sun shadows, local light shadows, water lighting near you"),
+            ("Keep off", "Frame generation, Raw reflections, Neural Rendering: not tested with it"),
+        ]),
         keys: pairs(&[
-            ("F1", "This menu"), ("F2", "Side by side"), ("F3", "Path tracing on or off"), ("F6", "Free the cursor"),
-            ("F7", "First person"), ("F9", "Performance panel"), ("F10", "VODKA settings"), ("F11", "Dismiss a warning"),
+            ("F1", "This menu"), ("F2", "Side by side"), ("F3", "Path tracing on or off"), ("F5", "On-foot controls"),
+            ("F6", "Lock or free the cursor"), ("F7", "First person view"), ("F8", "Camera behind vehicles"),
+            ("F9", "Performance panel"), ("F10", "VODKA settings"),
         ]),
         focus: Some(Target::Profile(1)),
         ..Default::default()

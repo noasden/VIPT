@@ -9,17 +9,17 @@ use std::sync::{Mutex, MutexGuard};
 
 const F1: u8 = 0x70;
 /// Of the path tracing, as its pack is named.
-const VERSION: &str = "0.3.0";
+pub(super) const VERSION: &str = "0.3.3";
 /// The pictures the launcher can start the game with: its word for each, a name,
 /// a line, and from which part of the shown size on it is that one.
-const PICTURES: [(&str, &str, &str, f32); 4] = [
+pub(super) const PICTURES: [(&str, &str, &str, f32); 4] = [
     ("performance", "Performance", "Half size, most FPS", 0.0),
     ("balanced", "Balanced", "58 % size, more FPS", 0.54),
     ("quality", "Quality", "67 % size, recommended", 0.62),
     ("dlaa", "DLAA", "Full size, for 12 GB cards", 0.95),
 ];
 /// DLAA goes up to this many pixels.
-const DLAA_MOST: u32 = 5_000_000;
+pub(super) const DLAA_MOST: u32 = 5_000_000;
 const KEYS: [(&str, &str); 9] = [
     ("F1", "This menu"),
     ("F2", "Side by side"),
@@ -30,6 +30,15 @@ const KEYS: [(&str, &str); 9] = [
     ("F8", "Camera behind vehicles"),
     ("F9", "Performance panel"),
     ("F10", "VODKA settings"),
+];
+
+/// What it does to VODKA's settings, in short; the tab in F10 has each of them
+/// ([`larp_gpu::path_tracing::TAKEN`]).
+const TAKES: [(&str, &str); 4] = [
+    ("Forced on", "Ray Reconstruction. Upscaling must be DLSS"),
+    ("Switched off", "The game's own global illumination and reflections: ours take their place"),
+    ("Replaced", "Sun shadows, local light shadows, water lighting near you"),
+    ("Keep off", "Frame generation, Raw reflections, Neural Rendering: not tested with it"),
 ];
 
 struct Menu {
@@ -55,7 +64,7 @@ fn menu() -> MutexGuard<'static, Menu> {
 }
 
 /// The launcher that started this game and can do it again.
-fn launcher() -> Option<PathBuf> {
+pub(super) fn launcher() -> Option<PathBuf> {
     std::env::var_os("VODKA_PT_LAUNCHER").map(PathBuf::from).filter(|p| p.is_absolute() && p.is_file())
 }
 
@@ -189,7 +198,7 @@ fn choose(m: &mut Menu, at: At, by_key: bool) {
 }
 
 /// Which of [`PICTURES`] this size is.
-fn picture(sizes: Option<[u32; 4]>) -> Option<usize> {
+pub(super) fn picture(sizes: Option<[u32; 4]>) -> Option<usize> {
     let [w, _, shown, _] = sizes.filter(|s| s.iter().all(|v| *v != 0))?;
     let part = w as f32 / shown as f32;
     PICTURES.iter().rposition(|p| part >= p.3)
@@ -197,7 +206,7 @@ fn picture(sizes: Option<[u32; 4]>) -> Option<usize> {
 
 /// Starts the launcher, which waits for this game to be gone, then closes the
 /// game as its window's own button does.
-fn relaunch(profile: &str, picture: &str) -> Result<(), String> {
+pub(super) fn relaunch(profile: &str, picture: &str) -> Result<(), String> {
     use windows_sys::Win32::{Foundation::CloseHandle, System::Threading as th, UI::WindowsAndMessaging as wm};
     let script = launcher().ok_or("the launcher was not found")?;
     let window = pointer::foreground().ok_or("the game is not in front")?;
@@ -276,6 +285,7 @@ fn refresh(m: &mut Menu, now: Instant, dirty: bool) {
         picked,
         launcher: launcher().is_some(),
         sure: m.sure,
+        takes: TAKES.iter().map(|t| (t.0.into(), t.1.into())).collect(),
         keys: KEYS.iter().map(|k| (k.0.into(), k.1.into())).collect(),
         status: m.status.clone(),
         focus: m.focus,

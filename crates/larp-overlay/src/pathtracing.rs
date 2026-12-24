@@ -57,6 +57,8 @@ pub struct PathTracingView {
     pub launcher: bool,
     /// The first press asks, the second one does it.
     pub sure: bool,
+    /// What it does to VODKA's settings: how, and which.
+    pub takes: Vec<(String, String)>,
     pub keys: Vec<(String, String)>,
     /// What happened last, and whether it went wrong.
     pub status: Option<(String, bool)>,
@@ -159,6 +161,7 @@ impl PathTracingView {
         self.figures(c);
         self.choices(c);
         self.keys(c);
+        self.takes(c);
         self.footer(c);
         for (target, rect) in self.places() {
             if self.focus == Some(target) && target != Target::Close {
@@ -305,17 +308,29 @@ impl PathTracingView {
     }
 
     fn keys(&self, c: &mut Canvas) {
-        self.title(c, 392.0, "Keys", "");
-        let area = Rect::new(RIGHT, 402.0, RIGHT_WIDTH, 170.0);
+        let area = Rect::new(RIGHT, 370.0, RIGHT_WIDTH, 92.0);
         c.rounded(area, RADIUS, COLOURS.panel);
-        let column = area.width / 2.0;
-        for (i, (key, what)) in self.keys.iter().take(10).enumerate() {
-            let at = Point::new(area.x + 18.0 + column * (i / 5) as f32, area.y + 23.0 + 31.0 * (i % 5) as f32);
+        let column = (area.width - 12.0) / 3.0;
+        for (i, (key, what)) in self.keys.iter().take(9).enumerate() {
+            let at = Point::new(area.x + 14.0 + column * (i / 3) as f32, area.y + 19.0 + 27.0 * (i % 3) as f32);
             let cap = Rect::new(at.x, at.y - 11.0, 38.0, 22.0);
             c.rounded(cap, 4.0, COLOURS.surface);
             c.text(Point::new(cap.center().x - text::measure(key, strong(12.0)) / 2.0, text::baseline(at.y, strong(12.0))), key, strong(12.0), COLOURS.fg);
-            let what = text::fit(what, text(13.0), column - 80.0);
+            let what = text::fit(what, text(13.0), column - 58.0);
             c.text(Point::new(cap.right() + 12.0, text::baseline(at.y, text(13.0))), &what, text(13.0), COLOURS.muted);
+        }
+    }
+
+    fn takes(&self, c: &mut Canvas) {
+        let note = if self.on { "each one, with its reason: F10, Path tracing" } else { "none while it is off: yours count" };
+        self.title(c, 484.0, "VODKA settings it takes over", note);
+        let area = Rect::new(RIGHT, 494.0, RIGHT_WIDTH, 78.0);
+        c.rounded(area, RADIUS, COLOURS.panel);
+        for (i, (how, which)) in self.takes.iter().take(4).enumerate() {
+            let y = text::baseline(area.y + 12.0 + 18.0 * i as f32, text(12.5));
+            c.text(Point::new(area.x + 14.0, y), how, strong(12.5), if self.on { COLOURS.fg } else { COLOURS.subtle });
+            let which = text::fit(which, text(12.5), area.width - 132.0);
+            c.text(Point::new(area.x + 112.0, y), &which, text(12.5), if self.on { COLOURS.muted } else { COLOURS.subtle });
         }
     }
 

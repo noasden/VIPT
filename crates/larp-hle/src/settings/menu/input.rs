@@ -206,7 +206,7 @@ fn navigation(menu: &Menu, keys: u32) -> Option<Action> {
         return Some(Action::Close(BACK_SOURCES));
     }
     if keys & (NEXT_PAGE | PREV_PAGE) != 0 {
-        let count = Tab::ALL.len();
+        let count = Tab::shown().len();
         let step = if keys & PREV_PAGE != 0 { count - 1 } else { 1 };
         return Some(Action::Tab((menu.page + step) % count));
     }
