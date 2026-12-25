@@ -215,7 +215,7 @@ Still worked out by the game: headlights and tail lights of vehicles (on purpose
 
 ## What is new in 0.3.3
 
-- **First start**: the game no longer closes itself while the card prepares the path tracing's shaders. The loading screen takes longer that once, then the world freezes for 2 to 3 seconds instead of 16 and more. That is normal, and the next starts do not have it.
+- **First start**: the game no longer closes itself while the card prepares the path tracing's shaders. The loading screen takes longer that once, then the world freezes once for about 3 seconds instead of 16 and more (5 seconds, then 2 more, if the last session was at another time of day). That is normal, and the next starts do not have it.
 - **Faster in every profile, for the same picture**: 6 to 9 % more FPS in Normal and 10 % in Max, on an RTX 3060 Ti at 1440p DLSS Quality.
 - **Night**: the coloured spots that came and went whenever a car passed are gone, and what windows and water mirror keeps its colours when the game is started at night.
 - **High and Max** trace the paths they promise, and Max is 12 to 13 % faster in DLAA than it would be without a bound.

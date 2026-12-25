@@ -71,7 +71,7 @@ Still the game's own: vehicle lights, smoke, hair, clouds, the haze (with some o
 
 **Performance and compatibility**
 
-- High GPU cost on every card. On the first start of a new version the loading screen takes longer, and the game freezes for 2 to 3 seconds on arriving in the world.
+- High GPU cost on every card. On the first start of a new version the loading screen takes longer, and the game freezes once for about 3 seconds on arriving in the world (measured on an RTX 3060 Ti with 16 GB of RAM). If you last played at another time of day, count 5 seconds, then 2 more. Later starts do not have this.
 - DLAA, and DLSS Quality or Balanced at 4K, are for cards with 12 GB or more. With 8 GB, and 16 GB of RAM, the game can close while it loads.
 - Ray Reconstruction: rare failures reported, not reproduced yet.
 - Frame generation and mods are untested. The launcher turns them off.
