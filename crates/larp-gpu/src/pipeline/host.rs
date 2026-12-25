@@ -1812,6 +1812,7 @@ impl HostPipeline {
             }
             let takes_world = crate::full_pt::takes_world(&shader.hash);
             if takes_world {
+                crate::full_pt::prepare();
                 tracing::info!(hash = %shader.hash, stage_fallback, stage_lean, replaced = translated.replaced,
                     dwords = t.root_dwords(), taken = t.root_uavs.contains(&247), "PT full: stage");
             }

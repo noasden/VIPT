@@ -192,6 +192,10 @@ fn hindered() -> Option<&'static str> {
         Some("Needs DLSS: set Upscaler to DLSS in F10")
     } else if crate::dlss::dispatch_sizes().is_some_and(|[w, h, ..]| u64::from(w) * u64::from(h) > PIXELS) {
         Some("Picture too large: pick it below and restart")
+    } else if REFUSED.load(Relaxed) {
+        Some("The graphics card refused a step: update its driver")
+    } else if OWN.load(Relaxed).is_null() {
+        Some("Getting its shaders ready: longer the first time")
     } else if !crate::rr::ready() {
         Some("Ray Reconstruction is not running")
     } else {
@@ -520,7 +524,7 @@ fn reload(asked: u32) {
     std::thread::spawn(move || {
         let Some(made) = make_own() else { return };
         // The ones before stay: the card may still run them.
-        AGAIN.store(Box::into_raw(Box::new(made)), Release);
+        OWN.store(Box::into_raw(Box::new(made)), Release);
         ROUND.fetch_add(1, Relaxed);
         tracing::info!(asked, "PT full: passes made anew");
     });
@@ -559,11 +563,12 @@ fn on_root(p: &HostPipeline, name: &'static str, code: &'static [u8]) -> Option<
         ONCE.call_once(|| tracing::warn!(name, "PT full: too many pipelines, the light is not complete"));
         return None;
     }
+    let start = std::time::Instant::now();
     let state = compute(&p.root, &self::code(name, code))
         .map_err(|e| tracing::warn!(name, hash = %p.stages[0].shader.hash, %e, "PT full: pipeline refused"))
         .ok();
     if state.is_some() {
-        tracing::info!(name, hash = %p.stages[0].shader.hash, "PT full: pipeline ready");
+        tracing::info!(name, hash = %p.stages[0].shader.hash, ms = start.elapsed().as_millis() as u64, "PT full: pipeline ready");
     }
     made.push((p.root.clone(), name, state.clone()));
     state
@@ -703,16 +708,41 @@ struct Panes {
     mix: ID3D12PipelineState,
     orders: ID3D12Resource,
 }
-/// What `reload` last made (`dev`).
-static AGAIN: AtomicPtr<Own> = AtomicPtr::new(std::ptr::null_mut());
+/// What `prepare` made, or what `reload` last did (`dev`).
+static OWN: AtomicPtr<Own> = AtomicPtr::new(std::ptr::null_mut());
+static REFUSED: AtomicBool = AtomicBool::new(false);
+/// Our passes; none while they are being made: the title's own light stays until
+/// they are all there.
 fn own() -> Option<&'static Own> {
-    let again = AGAIN.load(Acquire);
-    if !again.is_null() {
-        // SAFETY: made by `reload`, whole, and never freed.
-        return Some(unsafe { &*again });
+    prepare();
+    // SAFETY: made whole by `prepare` or `reload`, and never freed.
+    unsafe { OWN.load(Acquire).as_ref() }
+}
+/// Makes our passes beside the game, from its start on. The first time a driver
+/// sees them it needs half a minute and more for them, and the title closes
+/// itself when one frame lasts that long.
+pub(crate) fn prepare() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    if !enabled() {
+        return;
     }
-    static MADE: OnceLock<Option<Own>> = OnceLock::new();
-    MADE.get_or_init(make_own).as_ref()
+    ONCE.call_once(|| {
+        let make = || {
+            let start = std::time::Instant::now();
+            let Some(made) = make_own() else {
+                REFUSED.store(true, Relaxed);
+                return;
+            };
+            let made = Box::into_raw(Box::new(made));
+            // (Those of `reload` are newer. Either stays: nothing here is freed.)
+            let _ = OWN.compare_exchange(std::ptr::null_mut(), made, Release, Relaxed);
+            tracing::info!(ms = start.elapsed().as_millis() as u64, "PT full: passes ready");
+        };
+        if let Err(e) = std::thread::Builder::new().name("pt-prepare".into()).spawn(make) {
+            REFUSED.store(true, Relaxed);
+            tracing::warn!(%e, "PT full: own pipelines refused");
+        }
+    });
 }
 fn make_own() -> Option<Own> {
     let make = || -> windows::core::Result<Own> {
@@ -1428,7 +1458,7 @@ mod tests {
         let host = crate::host::host().expect("D3D12 host");
         let device = &host.device;
         let messages = device.cast::<ID3D12InfoQueue>().ok();
-        let own = own().expect("every pipeline");
+        let own: &Own = Box::leak(Box::new(make_own().expect("every pipeline")));
         let world = host.uav_buffer(Pool::RayTracing, WORLD).unwrap();
         let [empty, nothing] = [0; 2].map(|_| host.uav_buffer(Pool::RayTracing, 1 << 16).unwrap());
         let buffer = |size: u64, heap, flags, state| {
