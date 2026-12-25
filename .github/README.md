@@ -33,7 +33,7 @@ With an AI assistant such as Claude Code or Codex, open the folder and say: *"Re
 
 | Key | |
 |---|---|
-| **F1** | Path tracing menu: state, FPS, video memory, profiles, and a restart in another DLSS mode |
+| **F1** | Path tracing menu: state, FPS, video memory, profiles, and a restart in another DLSS mode, or with your own VODKA settings |
 | **F2** | Split screen: the original on the left, path tracing on the right |
 | **F3** | Path tracing on or off |
 | **F10** | VODKA's own settings. Its last tab, **Path tracing**, has what F1 offers and works with a controller |
@@ -72,13 +72,13 @@ Still the game's own: vehicle lights, smoke, hair, clouds, the haze (with some o
 **Performance and compatibility**
 
 - High GPU cost on every card. With 8 GB of video memory, the first load can freeze for up to 30 seconds.
-- DLAA is for cards with 12 GB or more. With 8 GB, and 16 GB of RAM, the game can close while it loads.
+- DLAA, and DLSS Quality or Balanced at 4K, are for cards with 12 GB or more. With 8 GB, and 16 GB of RAM, the game can close while it loads.
 - Ray Reconstruction: rare failures reported, not reproduced yet.
 - Frame generation and mods are untested. The launcher turns them off.
 
 **Needs more testing**
 
-- Boats and piers (flicker, changed in 0.2.8), screens in reflections (fixed in 0.2.9), Max in DLAA (made faster in 0.3.3), rain and haze at night.
+- Boats and piers (flicker, changed in 0.2.8), screens in reflections (fixed in 0.2.9), DLAA (less memory, and a faster Max, since 0.3.3), DLSS Quality at 4K (new in 0.3.3), rain and haze at night.
 
 Report anything else in the **Issues** tab, with your card, the profile and a screenshot.
 

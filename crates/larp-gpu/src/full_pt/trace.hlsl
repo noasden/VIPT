@@ -1114,6 +1114,19 @@ float2 unpackSun(uint v) { return float2(v & 1u, float((v >> 1) & 7u) / 7.0); }
 
 #define SUN_DISC 0.0047
 
+// Whether the title's own mask lets light through somewhere around: under a
+// tree the sun's disc reaches a little into what a sharp shadow has all dark.
+bool lightBeside(RWTexture2D<float4> mask, int2 id)
+{
+    static const int2 around[12] = { int2(6, 2), int2(-2, 6), int2(-6, -2), int2(2, -6), int2(14, -9), int2(9, 14), int2(-14, 9), int2(-9, -14), int2(30, 8), int2(-8, 30), int2(-30, -8), int2(8, -30) };
+    [loop] for (uint k = 0; k < 12u; k++)
+    {
+        int2 q = id + around[k];
+        if (all(q >= 0) && all(q < int2(gSize)) && mask[uint2(q)].x > 0.1) return true;
+    }
+    return false;
+}
+
 [RootSignature(RS)]
 [numthreads(8, 8, 1)]
 void sunTrace(uint3 id : SV_DispatchThreadID)
@@ -1134,8 +1147,9 @@ void sunTrace(uint3 id : SV_DispatchThreadID)
     float sun = 1.0, cast = 1.0;
     Outer place = (Outer)0;
     bool known = false;
-    // Where the title's own passes found shade there is nothing to add.
-    if (had < 0.02) sun = 0.0;
+    // Where the title's own passes found shade there is nothing to add, but
+    // under leaves: theirs are ours ("sunCompose").
+    if (had < 0.02 && (samples >= 2u || !lightBeside(mask, int2(id.xy)))) sun = 0.0;
     else if (strength > 0.0)
     {
         place = outside(p, n, back, z);
@@ -1157,15 +1171,23 @@ void sunTrace(uint3 id : SV_DispatchThreadID)
         }
         if (t >= 0.0) { sun = 0.0; cast = castBy(); }
     }
-    // Of trees somebody has the title's shade as well, not both one upon the
-    // other: a quarter says so.
-    bool leafy = known && sun == 0.0 && ((cast > 0.5 && cast < 0.7 && samples >= 1u) || (cast > 0.7 && cast < 0.9 && samples >= 2u));
+    // Of trees somebody has the title's shade, not both one upon the other: a
+    // quarter says so.
+    bool leafy = known && sun == 0.0 && ((cast > 0.5 && cast < 0.7 && samples >= 1u) || (cast > 0.7 && cast < 0.9));
     if (place.person && leafy) sun = 1.0;
     world.Store(OFF_SUN + index * 4u, packSun(sun, place.person ? (leafy ? 0.25 : 0.0) : cast) | aside | (known ? packOuter(place) : 0u));
 }
 
 // Ours in place of the title's, as far as it is known.
 float maskAt(uint2 q) { float v = float((world.Load(OFF_SUN + (q.y * gSize.x + q.x) * 4u) >> 8) & 255u) / 255.0; return v * v; }
+// Real leaves, which our own rays go through as they are.
+bool leavesAt(int2 q)
+{
+    if (any(q < 0) || any(q >= int2(gSize))) return false;
+    float y = unpackSun(world.Load(OFF_SUN + (uint(q.y) * gSize.x + uint(q.x)) * 4u)).y;
+    return y > 0.7 && y < 0.9;
+}
+static const int2 beside[8] = { int2(5, 2), int2(-2, 5), int2(-5, -2), int2(2, -5), int2(11, -8), int2(8, 11), int2(-11, 8), int2(-8, -11) };
 bool leafyAt(int2 q)
 {
     if (any(q < 0) || any(q >= int2(gSize))) return false;
@@ -1178,7 +1200,6 @@ bool leafyAt(int2 q)
 // that lie on the same surface.
 float smooth(uint2 id, float z, float theirs)
 {
-    static const int2 beside[8] = { int2(5, 2), int2(-2, 5), int2(-5, -2), int2(2, -5), int2(11, -8), int2(8, 11), int2(-11, 8), int2(-8, -11) };
     bool leafy = leafyAt(int2(id));
     [loop] for (uint k = 0; k < 8u && !leafy; k++) leafy = leafyAt(int2(id) + beside[k]);
     if (!leafy) return theirs;
@@ -1217,6 +1238,14 @@ void sunCompose(uint3 id : SV_DispatchThreadID)
     // in the rays' scene (or, asked so, any leaf) leaves the shade to it.
     bool lump = kept.y > 0.5 && kept.y < 0.7, leaves = kept.y > 0.7 && kept.y < 0.9;
     float ours = kept.y < 0.5 ? min(kept.x, theirs) : (lump && samples >= 1u) || (leaves && samples >= 2u) ? theirs : min(kept.x, saturate(theirs * asfloat(bounces)));
+    // Under leaves the rays alone say it, with the soft edge that the sun's disc
+    // gives: the title's is as sharp as a knife or, softened, one dark patch.
+    if (samples < 2u && kept.y > 0.7)
+    {
+        bool under = leaves;
+        [loop] for (uint k = 0; k < 8u && !under; k++) under = leavesAt(int2(id.xy) + beside[k]);
+        if (under) ours = kept.x;
+    }
     ours = sqrt(ours * cloud);
     shade[id.xy] = lerp(ours, was, saturate((z - 0.8 * sunReach) / (0.2 * sunReach))).xxxx;
 }

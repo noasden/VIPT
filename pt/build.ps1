@@ -1,6 +1,6 @@
 # Builds VODKA with the path tracing from this repository: the shaders, then the program.
 #   pt\build.ps1              the standard build. Result: target\pt\release\vodka.exe
-#   pt\build.ps1 -Big         more than 2.1 million pixels per frame (DLAA at 1440p): target\pt-big\release\vodka.exe
+#   pt\build.ps1 -Big         more than 2.1 million pixels per frame (DLAA at 1440p, DLSS Quality at 4K): target\pt-big\release\vodka.exe
 #   -Release                  optimised like VODKA's own releases. Takes much longer; pt\package.ps1 uses it
 #   -ShadersOnly, -RustOnly   only one of the two halves
 # Needs Rust 1.98.1 (rustup picks it by itself), the C++ tools of Visual Studio and the Windows SDK (dxc.exe).

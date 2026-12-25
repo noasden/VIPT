@@ -17,7 +17,7 @@
 // How many pixels the picture may have; the larger card's build keeps more
 // (-DBIG; full_pt.rs).
 #ifdef BIG
-#define PIXELS 8388608u
+#define PIXELS 4980736u
 #else
 #define PIXELS 2097152u
 #endif

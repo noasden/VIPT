@@ -12,7 +12,7 @@ if($standIn){
     $Pack="$r\pack"
     foreach($d in 'versions','vodka-0.9.2\shader-replace','vodka-0.9.2\scripts'){New-Item -ItemType Directory -Force "$Pack\$d"|Out-Null}
     Copy-Item "$repo\pt\launcher\*" $Pack
-    Set-Content "$Pack\versions\vodka-pt-$tag.exe" 'standard';Set-Content "$Pack\versions\vodka-pt-$tag-dlaa.exe" 'dlaa'
+    Set-Content "$Pack\versions\vodka-pt-$tag.exe" 'standard';Set-Content "$Pack\versions\vodka-pt-$tag-large.exe" 'large'
     Set-Content "$Pack\vodka-0.9.2\bindings.ini" 'Sensitivity = 1'
 }
 # In place of the script that downloads: it notes what it was asked, and makes the files that are not there.
@@ -44,6 +44,7 @@ $h0=(Get-FileHash "$r\data\7952987A\settings.ini").Hash
 $ini="$Pack\data\7952987A\settings.ini";$bad=0;$ok=0
 function Expect($what,$t){if($t){$script:ok++}else{$script:bad++};Write-Host "$(if($t){'OK   '}else{'FAILED '}) $what"}
 function Read-Settings{[IO.File]::ReadAllText($ini)}
+function Is-Program($end){(Get-FileHash "$Pack\vodka-0.9.2\vodka.exe").Hash -eq (Get-FileHash "$Pack\versions\vodka-pt-$tag$end.exe").Hash}
 function Read-Config{Get-Content "$Pack\config.json" -Raw|ConvertFrom-Json}
 function Start-Pack([string[]]$answers,[hashtable]$with=@{}){$global:asked=@();$global:started=$null;$global:answers.Clear();foreach($a in $answers){$global:answers.Enqueue($a)};$global:LASTEXITCODE=0;$script:out=(& "$Pack\launch.ps1" @with *>&1|Out-String);$script:code=$global:LASTEXITCODE}
 function Clear-Pack{foreach($x in 'config.json','data','settings-backup','logs','vodka-0.9.2\vodka.exe','vodka-0.9.2\bindings-copied.txt','vodka-0.9.2\runtimes-verified.txt','vodka-0.9.2\dlss','vodka-0.9.2\D3D12','vodka-0.9.2\SDL3.dll','vodka-0.9.1'){if(Test-Path -LiteralPath "$Pack\$x"){Remove-Item -Recurse -Force -LiteralPath "$Pack\$x"}}}
@@ -56,7 +57,7 @@ Start-Pack @() @{Install=$true;Resolution='2560x1440'}
 $t=Read-Settings;$c=Read-Config
 Expect 'their own settings never touched' ((Get-FileHash "$r\data\7952987A\settings.ini").Hash -eq $h0)
 Expect 'their settings backed up, byte for byte' ((Get-FileHash "$($c.settings_before)\settings.ini").Hash -eq $h0)
-foreach($x in 'global_illumination_quality = medium','reflection_quality = high','local_shadow_quality = low','ray_reconstruction = off','raw_reflections = default','neural_rendering = default','rt_local_shadows = default','motion_blur = off','menu_key = default','frame_generation = off','upscaler_mode = quality','upscaler_sharpening = 0.3','texture_sharpness = sharp','hdr = on','crowd_density = 100%'){Expect $x ($t -match "(?m)^$([regex]::Escape($x))\s*$")}
+foreach($x in 'global_illumination_quality = medium','reflection_quality = low','directional_shadow_quality = low','shadow_soft_shadows = low','local_shadow_quality = low','ray_reconstruction = off','raw_reflections = default','neural_rendering = default','rt_local_shadows = default','motion_blur = off','menu_key = default','frame_generation = off','upscaler_mode = quality','upscaler_sharpening = 0.3','texture_sharpness = sharp','hdr = on','crowd_density = 100%'){Expect $x ($t -match "(?m)^$([regex]::Escape($x))\s*$")}
 Expect 'one line per setting' (!([regex]::Matches($t,'(?m)^(\w+) =')|Group-Object {$_.Groups[1].Value}|Where-Object Count -gt 1))
 Expect 'key bindings, program and save in place' ((Get-Content "$Pack\vodka-0.9.2\bindings.ini" -Raw) -match '0\.2' -and (Get-FileHash "$Pack\vodka-0.9.2\vodka.exe").Hash -eq (Get-FileHash "$Pack\versions\vodka-pt-$tag.exe").Hash -and (Test-Path "$Pack\data\7952987A\saves\a.sav"))
 Expect 'runtimes: their own copied, the missing one downloaded, all four checked' ((Get-Content "$Pack\vodka-0.9.2\dlss\nvngx_dlss.dll") -eq 'from their VODKA' -and (Get-Content "$Pack\vodka-0.9.2\dlss\nvngx_dlssd.dll") -eq 'downloaded' -and $global:got -eq 'DLSS DLSSRR D3D12 SDL3')
@@ -80,11 +81,15 @@ Expect 'told that it works, and to press F' ($out -match 'Path tracing is on' -a
 $global:got='';Start-Pack @('');Expect 'next time: one Enter and it starts, without checking the runtimes again' ($asked.Count -eq 1 -and $started -and !$global:got)
 Start-Pack @('S');Expect 'S gives their settings back and starts' ((Read-Settings) -match 'global_illumination_quality = ultra' -and $started)
 Start-Pack @('S');Expect 'S again: the path tracing ones' ((Read-Settings) -match 'global_illumination_quality = medium' -and $started)
-Start-Pack 'C','4','2','4';Expect 'C: max, 1440p, DLAA' ((Read-Config).preset -eq 'max' -and (Read-Config).image -eq 'dlaa' -and (Read-Settings) -match '(?m)^upscaler_mode = native\s*$' -and (Read-Settings) -match '(?m)^upscaler_sharpening = off\s*$' -and (Get-FileHash "$Pack\vodka-0.9.2\vodka.exe").Hash -eq (Get-FileHash "$Pack\versions\vodka-pt-$tag-dlaa.exe").Hash)
+Start-Pack 'C','4','2','4';Expect 'C: max, 1440p, DLAA' ((Read-Config).preset -eq 'max' -and (Read-Config).image -eq 'dlaa' -and (Read-Settings) -match '(?m)^upscaler_mode = native\s*$' -and (Read-Settings) -match '(?m)^upscaler_sharpening = off\s*$' -and (Get-FileHash "$Pack\vodka-0.9.2\vodka.exe").Hash -eq (Get-FileHash "$Pack\versions\vodka-pt-$tag-large.exe").Hash)
 [IO.File]::WriteAllText($ini,(Read-Settings).Replace('upscaler_sharpening = off','upscaler_sharpening = 0.7'))
 Start-Pack 'C','hello','1','1','';Expect 'a typing mistake is asked again; 1080p light; the chosen sharpness stays' ((Read-Config).preset -eq 'light' -and (Read-Config).resolution -eq '1920x1080' -and (Read-Config).image -eq 'quality' -and (Read-Settings) -match '(?m)^upscaler_sharpening = 0\.7\s*$')
 Start-Pack 'C','2','2','2';Expect 'Balanced from the questions' ((Read-Config).image -eq 'balanced' -and (Read-Settings) -match '(?m)^upscaler_mode = balanced')
-Start-Pack 'C','','3';Expect '4K: DLAA is not even offered' ((Read-Config).resolution -eq '3840x2160' -and $asked.Count -eq 3 -and (Read-Settings) -match 'upscaler_mode = performance')
+Start-Pack 'C','','3','';Expect '4K: performance is recommended, DLAA is not even offered' ((Read-Config).resolution -eq '3840x2160' -and $asked.Count -eq 4 -and $out -match '3\. DLSS Performance.*recommended' -and $out -notmatch '4\. DLAA' -and (Read-Settings) -match 'upscaler_mode = performance' -and (Is-Program ''))
+Start-Pack 'C','','3','1';Expect '4K Quality: said to be heavy, with the large program' ($out -match '1\. DLSS Quality.*much heavier here' -and (Read-Config).image -eq 'quality' -and (Read-Settings) -match '(?m)^upscaler_mode = quality' -and (Is-Program '-large'))
+Start-Pack @('');Expect 'and it stays at the next start' ((Read-Settings) -match '(?m)^upscaler_mode = quality' -and (Is-Program '-large'))
+Start-Pack 'C','','3','2';Expect '4K Balanced: the large program too' ((Read-Settings) -match '(?m)^upscaler_mode = balanced' -and (Is-Program '-large'))
+Start-Pack 'C','','3','';Expect 'back to 4K Performance: the standard one' ((Read-Settings) -match '(?m)^upscaler_mode = performance' -and (Is-Program ''))
 Start-Sleep -Milliseconds 1100;Set-Content "$r\data\7952987A\saves\b.sav" 'farther'
 Start-Pack '','';Expect 'newer save elsewhere: Enter keeps the pack''s' ($asked.Count -eq 2 -and !(Test-Path "$Pack\data\7952987A\saves\b.sav") -and $started)
 Start-Pack '','N';Expect 'N takes it, the old one is put aside, settings stay' ((Test-Path "$Pack\data\7952987A\saves\b.sav") -and @(Get-ChildItem "$Pack\data" -Filter '7952987A-before-*').Count -eq 1 -and (Read-Settings) -match 'upscaler_sharpening = 0\.7')
@@ -98,7 +103,7 @@ Expect 'the menu knows its launcher' ($env:VODKA_PT_LAUNCHER -eq "$Pack\launch.p
 $global:closing=0
 function global:Get-Process{param($Id,$Name,$ErrorAction) if($Id -eq 777 -and !$global:closing){$o=[pscustomobject]@{ProcessName='vodka'};return $o|Add-Member ScriptMethod WaitForExit {param($n) $global:closing++;$true} -PassThru}}
 Start-Pack @() @{NoWait=$true;Preset='normal';Image='dlaa';Resolution='2560x1440';After=777}
-Expect 'waits for the game to close, then starts the DLAA program' ($global:closing -eq 1 -and $started -and (Get-FileHash "$Pack\vodka-0.9.2\vodka.exe").Hash -eq (Get-FileHash "$Pack\versions\vodka-pt-$tag-dlaa.exe").Hash)
+Expect 'waits for the game to close, then starts the large program' ($global:closing -eq 1 -and $started -and (Get-FileHash "$Pack\vodka-0.9.2\vodka.exe").Hash -eq (Get-FileHash "$Pack\versions\vodka-pt-$tag-large.exe").Hash)
 $global:closing=0;$global:stopped=0
 function global:Get-Process{param($Id,$Name,$ErrorAction) if($Id -eq 777 -and !$global:stopped){$o=[pscustomobject]@{ProcessName='vodka'};return $o|Add-Member ScriptMethod WaitForExit {param($n) $global:stopped -gt 0} -PassThru}}
 function global:Stop-Process{param($Id,[switch]$Force,$Confirm) $global:stopped=$Id}
@@ -107,10 +112,23 @@ $global:stopped=0
 function global:Get-Process{param($Id,$Name,$ErrorAction) if($Id -eq 777){[pscustomobject]@{ProcessName='notepad'}}}
 Start-Pack @() @{NoWait=$true;Image='quality';After=777};Expect 'the number of another program: left alone' ($global:stopped -eq 0 -and $started)
 Start-Pack @('') @{NoWait=$true;Image='dlaa';Resolution='3840x2160';After=999999};Expect 'an error stays on screen until Enter' ($code -eq 1 -and $asked[-1] -match 'Press Enter to close' -and !$started)
+Start-Pack @() @{NoWait=$true;Image='quality';Resolution='3840x2160';After=999999};Expect 'Quality at 4K from the menu: the large program' ($started -and (Read-Settings) -match '(?m)^upscaler_mode = quality' -and (Is-Program '-large'))
 Remove-Item function:\Stop-Process
 function global:Get-Process{if($global:open -gt 0){$global:open--;'vodka'}}
 $menu=Get-Content $repo\crates\larp-gpu\src\full_pt\menu.rs -Raw;$here=Get-Content "$Pack\launch.ps1" -Raw
 $v=[regex]::Matches($menu,'"(samples=[^"]+)"')|ForEach-Object {$_.Groups[1].Value};Expect 'same four profiles as the menu' (@($v|Where-Object {$_ -match 'share='}).Count -ge 4 -and !@($v|Select-Object -First 4|Where-Object {!$here.Contains("'$_'")}).Count)
+Write-Host "`n######## the settings chosen in the menus"
+Clear-Pack;Start-Pack '','','','';Expect 'the menus know that these are the path tracing ones' ($env:VODKA_PT_SETTINGS -eq 'pathtracing')
+[IO.File]::WriteAllText($ini,((Read-Settings) -replace 'upscaler_sharpening = 0\.3','upscaler_sharpening = 0.7'))
+Start-Pack @() @{NoWait=$true;Preset='normal';Image='quality';Settings='mine';After=999999}
+Expect 'your own: theirs, with path tracing, and the game starts' ($started -and (Read-Settings) -match 'global_illumination_quality = ultra' -and (Read-Settings) -match 'local_shadow_quality = ultra' -and (Read-Settings) -match '(?m)^frame_generation = off' -and $env:VODKA_PT_SETTINGS -eq 'mine' -and $env:VODKA_PT_FULL -eq '1' -and !$asked.Count)
+[IO.File]::WriteAllText($ini,((Read-Settings) -replace 'crowd_density = 100%','crowd_density = 50%'))
+Start-Pack @() @{NoWait=$true;Settings='mine';After=999999};Expect 'again: nothing is put back over what they changed' ((Read-Settings) -match 'crowd_density = 50%')
+Start-Pack @() @{NoWait=$true;Settings='pathtracing';After=999999}
+Expect 'optimised: as it was left' ($started -and (Read-Settings) -match 'reflection_quality = low' -and (Read-Settings) -match 'upscaler_sharpening = 0\.7' -and (Read-Settings) -match 'crowd_density = 100%' -and $env:VODKA_PT_SETTINGS -eq 'pathtracing')
+Start-Pack @() @{NoWait=$true;Settings='mine';After=999999};Expect 'and their own, as they left them' ((Read-Settings) -match 'crowd_density = 50%' -and (Read-Settings) -match 'global_illumination_quality = ultra')
+Start-Pack @() @{NoWait=$true;Image='dlaa';Resolution='2560x1440';Settings='pathtracing';After=999999};Expect 'optimised in DLAA: its own sharpness' ($started -and (Is-Program '-large') -and (Read-Settings) -match '(?m)^upscaler_mode = native')
+Start-Pack @() @{PathTracingSettings=$true};Start-Pack @() @{MySettings=$true};Start-Pack @() @{PathTracingSettings=$true};Expect '-PathTracingSettings: the tested ones again, for this picture' ((Read-Settings) -match '(?m)^upscaler_sharpening = off' -and (Read-Settings) -match 'reflection_quality = low')
 Write-Host "`n######## unzipped over version 29"
 Clear-Pack;New-Item -ItemType Directory -Force "$Pack\data\7952987A\saves","$Pack\vodka-0.9.1","$Pack\settings-backup\x"|Out-Null
 Set-Content "$Pack\data\7952987A\saves\mine.sav" 'progress';Set-Content "$Pack\vodka-0.9.1\bindings.ini" 'Sensitivity = 0.9';Set-Content "$Pack\vodka-0.9.1\bindings-copied.txt" 'x';Set-Content "$Pack\settings-backup\x\settings.ini" $theirs
@@ -122,6 +140,10 @@ Expect 'no download: version 29 has the last file' ((Get-Content "$Pack\vodka-0.
 Expect 'progress and key bindings stay' ((Test-Path "$Pack\data\7952987A\saves\mine.sav") -and (Get-Content "$Pack\vodka-0.9.2\bindings.ini" -Raw) -match '0\.9')
 Expect 'what was changed since stays, only the sharpness is new' ((Read-Settings) -match 'motion_blur = on' -and (Read-Settings) -match '(?m)^upscaler_sharpening = 0\.3\s*$' -and (Read-Config).settings -eq '0.2.8' -and $started)
 Set-Before 'quality' 'off';Start-Pack @('','');Expect 'a chosen sharpness stays' ((Read-Settings) -match '(?m)^upscaler_sharpening = off')
+Expect 'what path tracing replaces goes to its lowest value' ((Read-Settings) -match '(?m)^reflection_quality = low\s*$' -and (Read-Settings) -match '(?m)^directional_shadow_quality = low\s*$' -and (Read-Settings) -match '(?m)^shadow_soft_shadows = low\s*$')
+[IO.File]::WriteAllText($ini,((Read-Settings) -replace '(reflection_quality) = low','$1 = high'));Start-Pack @('');Expect 'once: what is chosen afterwards stays' ((Read-Settings) -match '(?m)^reflection_quality = high')
+Set-Before 'quality' 'off';[IO.File]::AppendAllText($ini,"reflection_quality = high`r`ndirectional_shadow_quality = ultra`r`n");Start-Pack @('','');Expect 'the pack''s old value goes, a chosen one stays' ((Read-Settings) -match '(?m)^reflection_quality = low' -and (Read-Settings) -match '(?m)^directional_shadow_quality = ultra')
+Set-Before 'quality' 'off';$c=Get-Content "$Pack\config.json" -Raw;Set-Content "$Pack\config.json" $c.Replace('2560x1440','3840x2160') -Encoding UTF8;Start-Pack @('','');Expect '4K from an older version: stays on performance' ((Read-Settings) -match '(?m)^upscaler_mode = performance' -and (Is-Program ''))
 Set-Before 'dlaa' '0.2';Start-Pack @('','');Expect 'DLAA: from 0.2 to off' ((Read-Settings) -match '(?m)^upscaler_sharpening = off')
 Start-Pack @() @{MySettings=$true};Expect 'the very first settings can still come back' ((Read-Settings) -match 'global_illumination_quality = ultra')
 Write-Host "`n######## no launcher file: everything chosen by hand"

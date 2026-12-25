@@ -53,6 +53,11 @@ pub struct PathTracingView {
     /// The one that runs, and the one picked for the next start.
     pub picture: Option<usize>,
     pub picked: usize,
+    /// The settings it can start with, none if there is no choice, and the one picked.
+    pub looks: Vec<String>,
+    pub look: usize,
+    /// What sets them apart.
+    pub about: String,
     /// Whether there is a launcher to start the game again.
     pub launcher: bool,
     /// The first press asks, the second one does it.
@@ -74,6 +79,7 @@ pub enum Target {
     Split,
     Profile(usize),
     Picture(usize),
+    Look(usize),
     Relaunch,
 }
 
@@ -102,7 +108,12 @@ const FIGURES: Rect = Rect::new(LEFT, 234.0, LEFT_WIDTH, 338.0);
 const CLOSE: Rect = Rect::new(1004.0, 12.0, 32.0, 32.0);
 const PROFILES_Y: f32 = 98.0;
 const PICTURES_Y: f32 = 226.0;
-const RELAUNCH: Rect = Rect::new(RIGHT + RIGHT_WIDTH - 168.0, 322.0, 168.0, 36.0);
+const LOST: &str = "What you did not save is lost. Press again to go.";
+const RELAUNCH: Rect = Rect::new(RIGHT + RIGHT_WIDTH - 168.0, 320.0, 168.0, 32.0);
+
+fn look(i: usize) -> Rect {
+    Rect::new(RIGHT + 116.0 + i as f32 * 114.0, RELAUNCH.y, 108.0, RELAUNCH.height)
+}
 
 impl PathTracingView {
     fn places(&self) -> impl Iterator<Item = (Target, Rect)> + '_ {
@@ -112,6 +123,7 @@ impl PathTracingView {
             .into_iter()
             .chain((0..profiles).map(move |i| (Target::Profile(i), card(i, profiles, PROFILES_Y))))
             .chain((0..pictures).map(move |i| (Target::Picture(i), card(i, pictures, PICTURES_Y))))
+            .chain((0..self.looks.len()).map(|i| (Target::Look(i), look(i))))
             .chain(self.launcher.then_some((Target::Relaunch, RELAUNCH)))
     }
 
@@ -129,7 +141,7 @@ impl PathTracingView {
             (0..self.pictures.len()).map(Target::Picture).collect(),
         ];
         if self.launcher {
-            rows.push(vec![Target::Relaunch]);
+            rows.push((0..self.looks.len()).map(Target::Look).chain([Target::Relaunch]).collect());
         }
         rows.retain(|row| !row.is_empty());
         let at = self.focus.unwrap_or(Target::Power);
@@ -147,6 +159,7 @@ impl PathTracingView {
         let onto = match rows[next][0] {
             Target::Profile(_) => self.profile.unwrap_or(0),
             Target::Picture(_) => self.picked,
+            Target::Look(_) => rows[next].len() - 1,
             _ => 0,
         };
         rows[next][onto.min(rows[next].len() - 1)]
@@ -278,7 +291,13 @@ impl PathTracingView {
         for (i, what) in self.profiles.iter().enumerate() {
             self.choice(c, Target::Profile(i), card(i, self.profiles.len(), PROFILES_Y), what, self.profile == Some(i), None);
         }
-        self.title(c, 216.0, "Picture", "the game has to start again");
+        let choice = !self.looks.is_empty();
+        if choice && self.sure {
+            let width = c.text(Point::new(RIGHT, 216.0), "Picture", strong(15.0), COLOURS.fg);
+            c.text(Point::new(RIGHT + width + 12.0, 216.0), LOST, text(13.0), COLOURS.warn);
+        } else {
+            self.title(c, 216.0, "Picture", if choice { "the game has to start again: save first" } else { "the game has to start again" });
+        }
         for (i, what) in self.pictures.iter().enumerate() {
             let note = (self.picture == Some(i)).then_some("now");
             self.choice(c, Target::Picture(i), card(i, self.pictures.len(), PICTURES_Y), what, self.picked == i, note);
@@ -288,12 +307,23 @@ impl PathTracingView {
         let (line, colour) = if !self.launcher {
             ("Start the game with Play.cmd to use this from here.".to_owned(), COLOURS.subtle)
         } else if self.sure {
-            ("What you did not save is lost. Press again to go.".to_owned(), COLOURS.warn)
+            (LOST.to_owned(), COLOURS.warn)
         } else {
             (format!("Save your game first, then start again in {name}."), COLOURS.muted)
         };
         let most = if self.launcher { RIGHT_WIDTH - RELAUNCH.width - 16.0 } else { RIGHT_WIDTH };
-        c.text(Point::new(RIGHT, text::baseline(middle, text(13.0))), &text::fit(&line, text(13.0), most), text(13.0), colour);
+        if choice {
+            c.text(Point::new(RIGHT, text::baseline(middle, strong(13.0))), "VODKA settings", strong(13.0), COLOURS.fg);
+            c.text(Point::new(RIGHT, 369.0), &text::fit(&self.about, text(13.0), RIGHT_WIDTH), text(13.0), COLOURS.muted);
+            for (i, name) in self.looks.iter().enumerate() {
+                let (rect, on) = (look(i), self.look == i);
+                self.plate(c, Target::Look(i), rect, on);
+                let x = rect.center().x - text::measure(name, strong(13.0)) / 2.0;
+                c.text(Point::new(x, text::baseline(middle, strong(13.0))), name, strong(13.0), if on { COLOURS.on_accent } else { COLOURS.fg });
+            }
+        } else {
+            c.text(Point::new(RIGHT, text::baseline(middle, text(13.0))), &text::fit(&line, text(13.0), most), text(13.0), colour);
+        }
         if self.launcher {
             let (fill, ink) = match (self.sure, self.hover == Some(Target::Relaunch)) {
                 (true, _) => (COLOURS.warn, COLOURS.on_warn),
@@ -308,11 +338,11 @@ impl PathTracingView {
     }
 
     fn keys(&self, c: &mut Canvas) {
-        let area = Rect::new(RIGHT, 370.0, RIGHT_WIDTH, 92.0);
+        let area = Rect::new(RIGHT, 379.0, RIGHT_WIDTH, 84.0);
         c.rounded(area, RADIUS, COLOURS.panel);
         let column = (area.width - 12.0) / 3.0;
         for (i, (key, what)) in self.keys.iter().take(9).enumerate() {
-            let at = Point::new(area.x + 14.0 + column * (i / 3) as f32, area.y + 19.0 + 27.0 * (i % 3) as f32);
+            let at = Point::new(area.x + 14.0 + column * (i / 3) as f32, area.y + 17.0 + 25.0 * (i % 3) as f32);
             let cap = Rect::new(at.x, at.y - 11.0, 38.0, 22.0);
             c.rounded(cap, 4.0, COLOURS.surface);
             c.text(Point::new(cap.center().x - text::measure(key, strong(12.0)) / 2.0, text::baseline(at.y, strong(12.0))), key, strong(12.0), COLOURS.fg);
@@ -359,6 +389,7 @@ mod tests {
             pictures: choices(&["Performance", "Balanced", "Quality", "DLAA"]),
             picked: 2,
             launcher: true,
+            looks: vec!["Optimised".into(), "Your own".into()],
             ..Default::default()
         }
     }
@@ -392,6 +423,11 @@ mod tests {
         v.focus = Some(Target::Profile(3));
         assert_eq!(v.step(1, 0), Target::Profile(3));
         assert_eq!(v.step(-1, 0), Target::Profile(2));
+        v.focus = Some(Target::Relaunch);
+        assert_eq!((v.step(-1, 0), v.step(1, 0)), (Target::Look(1), Target::Relaunch));
+        v.focus = Some(Target::Look(1));
+        assert_eq!((v.step(-1, 0), v.step(0, -1)), (Target::Look(0), Target::Picture(2)));
+        v.looks.clear();
         v.launcher = false;
         v.focus = Some(Target::Picture(0));
         assert_eq!(v.step(0, 1), Target::Power);

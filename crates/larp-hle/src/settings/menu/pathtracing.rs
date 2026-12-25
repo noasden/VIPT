@@ -18,8 +18,12 @@ pub(super) const PICTURES: [(&str, &str, &str, f32); 4] = [
     ("quality", "Quality", "67 % size, recommended", 0.62),
     ("dlaa", "DLAA", "Full size, for 12 GB cards", 0.95),
 ];
+/// The VODKA settings the launcher can start the game with: its word for each, and a name.
+pub(super) const LOOKS: [(&str, &str); 2] = [("pathtracing", "Optimised"), ("mine", "Your own")];
+/// What sets them apart.
+pub(super) const ABOUT: &str = "Optimised: lights on Low, more FPS. Your own: only to compare. Path tracing goes over both.";
 /// DLAA goes up to this many pixels.
-pub(super) const DLAA_MOST: u32 = 5_000_000;
+pub(super) const DLAA_MOST: u32 = 4_980_736;
 const KEYS: [(&str, &str); 9] = [
     ("F1", "This menu"),
     ("F2", "Side by side"),
@@ -38,7 +42,7 @@ const TAKES: [(&str, &str); 4] = [
     ("Forced on", "Ray Reconstruction. Upscaling must be DLSS"),
     ("Switched off", "The game's own global illumination and reflections: ours take their place"),
     ("Replaced", "Sun shadows, local light shadows, water lighting near you"),
-    ("Keep off", "Frame generation, Raw reflections, Neural Rendering: not tested with it"),
+    ("Keep off", "Frame generation, Raw reflections, Neural Rendering. Soft shadows: Low"),
 ];
 
 struct Menu {
@@ -46,6 +50,7 @@ struct Menu {
     key: bool,
     held: u32,
     picked: Option<usize>,
+    look: Option<usize>,
     sure: bool,
     focus: Option<At>,
     hover: Option<At>,
@@ -57,7 +62,7 @@ struct Menu {
 
 fn menu() -> MutexGuard<'static, Menu> {
     static MENU: Mutex<Menu> = Mutex::new(Menu {
-        open: false, key: false, held: 0, picked: None, sure: false, focus: None, hover: None,
+        open: false, key: false, held: 0, picked: None, look: None, sure: false, focus: None, hover: None,
         status: None, shown: None, sampled: None, stats: (None, None),
     });
     MENU.lock().unwrap_or_else(|e| e.into_inner())
@@ -66,6 +71,12 @@ fn menu() -> MutexGuard<'static, Menu> {
 /// The launcher that started this game and can do it again.
 pub(super) fn launcher() -> Option<PathBuf> {
     std::env::var_os("VODKA_PT_LAUNCHER").map(PathBuf::from).filter(|p| p.is_absolute() && p.is_file())
+}
+
+/// Which of [`LOOKS`] this game was started with; `None` if there is no choice.
+pub(super) fn look() -> Option<usize> {
+    let word = std::env::var("VODKA_PT_SETTINGS").ok().filter(|_| launcher().is_some())?;
+    LOOKS.iter().position(|l| l.0 == word)
 }
 
 /// Another window is in front: it stays, and takes nothing. False if it is closed.
@@ -93,7 +104,7 @@ pub(super) fn poll(s: &mut State, held: u32, raw_vks: &[u8], now: Instant) -> Op
             act(s, Action::Close(0), now);
         }
         *m = Menu {
-            open: true, key: true, held, picked: None, sure: false, focus: None, hover: None,
+            open: true, key: true, held, picked: None, look: None, sure: false, focus: None, hover: None,
             status: None, shown: None, sampled: None, stats: (None, None),
         };
         s.menu.held = held;
@@ -184,16 +195,33 @@ fn choose(m: &mut Menu, at: At, by_key: bool) {
                 m.focus = Some(At::Relaunch);
             }
         }
+        At::Look(i) => m.look = Some(i),
         At::Relaunch if !m.sure => m.sure = true,
         At::Relaunch => {
             m.sure = false;
             let picture = m.picked.or_else(|| picture(status.sizes)).unwrap_or(2);
             let profile = status.profile.map_or("normal".into(), |i| PROFILES[i].0.to_lowercase());
-            m.status = Some(match relaunch(&profile, PICTURES[picture].0) {
+            m.status = Some(match relaunch(&profile, PICTURES[picture].0, m.look) {
                 Ok(()) => ("The game closes and starts again...".into(), false),
                 Err(why) => (format!("Not restarted: {why}"), true),
             });
         }
+    }
+}
+
+/// Whether the launcher starts this picture with its large program, which takes
+/// more memory: DLAA, and at 4K all but Performance.
+pub(super) fn large(which: usize, sizes: Option<[u32; 4]>) -> bool {
+    const PART: [f32; 4] = [0.25, 0.34, 0.4475, 1.0];
+    PICTURES[which].0 == "dlaa" || sizes.is_some_and(|[_, _, w, h]| (w * h) as f32 * PART[which] > 2_097_152.0)
+}
+
+/// What is said of a picture, for this screen.
+pub(super) fn line_of(which: usize, sizes: Option<[u32; 4]>) -> String {
+    let (key, _, line, _) = PICTURES[which];
+    match line.split_once(',') {
+        Some((size, _)) if key != "dlaa" && large(which, sizes) => format!("{size}, for 12 GB cards"),
+        _ => line.to_owned(),
     }
 }
 
@@ -206,14 +234,15 @@ pub(super) fn picture(sizes: Option<[u32; 4]>) -> Option<usize> {
 
 /// Starts the launcher, which waits for this game to be gone, then closes the
 /// game as its window's own button does.
-pub(super) fn relaunch(profile: &str, picture: &str) -> Result<(), String> {
+pub(super) fn relaunch(profile: &str, picture: &str, look: Option<usize>) -> Result<(), String> {
     use windows_sys::Win32::{Foundation::CloseHandle, System::Threading as th, UI::WindowsAndMessaging as wm};
     let script = launcher().ok_or("the launcher was not found")?;
     let window = pointer::foreground().ok_or("the game is not in front")?;
     let root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
     let shell = format!("{root}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe");
+    let look = look.map_or(String::new(), |i| format!(" -Settings {}", LOOKS[i].0));
     let line = format!(
-        "\"{shell}\" -NoProfile -ExecutionPolicy Bypass -File \"{}\" -Preset {profile} -Image {picture} -NoWait -After {}",
+        "\"{shell}\" -NoProfile -ExecutionPolicy Bypass -File \"{}\" -Preset {profile} -Image {picture}{look} -NoWait -After {}",
         script.display(),
         std::process::id()
     );
@@ -280,8 +309,11 @@ fn refresh(m: &mut Menu, now: Instant, dirty: bool) {
         stats,
         profiles: PROFILES.iter().map(|p| Choice { name: p.0.into(), line: p.1.into() }).collect(),
         profile: status.profile,
-        pictures: PICTURES.iter().map(|p| Choice { name: p.1.into(), line: p.2.into() }).collect(),
+        pictures: PICTURES.iter().enumerate().map(|(i, p)| Choice { name: p.1.into(), line: line_of(i, status.sizes) }).collect(),
         picture: current,
+        looks: if look().is_some() { LOOKS.iter().map(|l| l.1.into()).collect() } else { vec![] },
+        look: m.look.or_else(look).unwrap_or(0),
+        about: ABOUT.into(),
         picked,
         launcher: launcher().is_some(),
         sure: m.sure,
@@ -305,6 +337,12 @@ fn a_size_tells_its_picture() {
     assert_eq!(of(1712, 960), Some("quality"));
     assert_eq!(of(2560, 1440), Some("dlaa"));
     assert_eq!(picture(Some([0, 0, 0, 0])), None);
+    let heavy = |w, h| [0, 1, 2, 3].map(|i| large(i, Some([1, 1, w, h])));
+    assert_eq!(heavy(2560, 1440), [false, false, false, true]);
+    assert_eq!(heavy(3440, 1440), [false, false, true, true]);
+    assert_eq!(heavy(3840, 2160), [false, true, true, true]);
+    assert_eq!(line_of(2, Some([1, 1, 2560, 1440])), PICTURES[2].2);
+    assert_eq!(line_of(2, Some([1, 1, 3840, 2160])), "67 % size, for 12 GB cards");
 }
 
 /// The key goes through what every poll of the input does, focus included.

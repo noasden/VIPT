@@ -22,9 +22,10 @@ use windows::core::Interface;
 pub mod menu;
 
 /// The build for cards with memory to spare (`VODKA_PT_BIG=1` when building,
-/// `-DBIG` for the shaders): more pixels traced, up to 4K kept.
+/// `-DBIG` for the shaders): DLAA up to 3440 x 1440, or 4K with DLSS Quality.
+/// Each pixel takes some 193 bytes of video memory, used or not.
 const BIG: bool = option_env!("VODKA_PT_BIG").is_some();
-pub(crate) const PIXELS: u64 = if BIG { 1 << 23 } else { 1 << 21 };
+pub(crate) const PIXELS: u64 = if BIG { 19 << 18 } else { 1 << 21 };
 /// The cells of the light cache, and how many of them get new light at most.
 const CELLS: u64 = 1 << 19;
 const CELLS_LIT: u64 = 1 << 17;
@@ -41,8 +42,8 @@ const WATERS_SIZE: u64 = 256 + PIXELS * 16;
 const KNOWN: u64 = 256 + PIXELS / 4 * 16 + 16384 * 16 + PIXELS / 4 * 3 + 49152 + 17664 + 133120;
 const WORLD: u64 = 65536 + PIXELS * 40 + PIXELS / 16 + SMALL + PIXELS * 56 + 256 + CELLS * 56 + CELLS_LIT * 4 + 64 + RAYS * 16 + PIXELS * 4 + HINTS * (16 + 512 + 512 + 32) + KNOWN + PIXELS * 4 + 256 + PIXELS * 36 + PIXELS / 8 + 8192 + 4096 + 16 + PIXELS / 8 + 8192 + WATERS_SIZE;
 const DUMP: usize = 8192;
-/// Groups of 8 x 8 that cover the picture.
-const FULL: (u32, u32) = if BIG { (480, 270) } else { (320, 180) };
+/// Groups of 8 x 8 that cover the picture, whichever of its sizes fits in [`PIXELS`].
+const FULL: (u32, u32) = if BIG { (480, 208) } else { (320, 180) };
 const PROBE_TRACE: &str = "f22a76fcb967ee59";
 const LIGHTS: &str = "a53a7977fe762268";
 const SUN_RECORDS: &str = "a1b20bc47e3c9597";
@@ -247,6 +248,7 @@ struct Control {
     gap: f32,
     hedge: f32,
     /// Whose shade of trees: 0 the rays', 1 the title's for far lumps, 2 for all leaves.
+    /// The rays' alone has the soft edge of the sun's disc.
     trees: u32,
     /// The title's shadow counts where it lets less than one part of this through.
     fine: f32,
@@ -328,7 +330,7 @@ impl Control {
         veil: 1.0,
         gap: 0.35,
         hedge: 0.5,
-        trees: 2,
+        trees: 1,
         fine: 1.0,
         fog: 1.0,
         reuse: false,

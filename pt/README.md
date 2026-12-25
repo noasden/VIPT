@@ -56,7 +56,7 @@ A program of the title is known by the hash of its code: the constants at the to
 
 ## The buffer
 
-One buffer holds everything: 435 MB in the standard build, 1.59 GB in the DLAA build. Every area has an offset in `shared.hlsli` that starts where the one before ends, and its size in `full_pt.rs`. `check.py` compares the two and looks for areas that overlap.
+One buffer holds everything: 435 MB in the standard build, 966 MB in the large build. Every area has an offset in `shared.hlsli` that starts where the one before ends, and its size in `full_pt.rs`. `check.py` compares the two and looks for areas that overlap.
 
 | Area | What |
 |---|---|
@@ -106,7 +106,7 @@ Needs [Rust](https://rustup.rs) (the right version is picked by itself), the C++
 pt\build.ps1
 ```
 
-The result is `target\pt\release\vodka.exe`. `-Big` makes the DLAA version: up to 8.4 million pixels per frame instead of 2.1, and about 1.2 GB more video memory. It compiles the shaders again with `-DBIG`, over the standard ones. `pt\shaders.ps1` puts those back.
+The result is `target\pt\release\vodka.exe`. `-Big` makes the large version, for DLAA and for DLSS Quality at 4K: up to 5 million pixels per frame instead of 2.1, and about 530 MB more video memory. It compiles the shaders again with `-DBIG`, over the standard ones. `pt\shaders.ps1` puts those back.
 
 To try a build, put it over `vodka-0.9.2\vodka.exe` **and** the file of the same kind in `versions\` of an installed pack, then start `Play.cmd`.
 

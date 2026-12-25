@@ -4,7 +4,7 @@
 
 use super::*;
 use super::change::Steps;
-use super::pathtracing::{DLAA_MOST, PICTURES, VERSION, launcher, picture, relaunch};
+use super::pathtracing::{DLAA_MOST, LOOKS, PICTURES, VERSION, large, launcher, line_of, look, picture, relaunch};
 use larp_gpu::path_tracing::{self as tracing_, PROFILES, TAKEN};
 use larp_overlay::settings::{Control, Info, Setting};
 
@@ -14,6 +14,7 @@ pub(super) enum Line {
     Split,
     Profile,
     Picture,
+    Look,
     Relaunch,
     Rendered,
     Upscaling,
@@ -35,14 +36,15 @@ pub(super) fn words(line: Line) -> (&'static str, &'static str) {
         Line::Split => ("Side by side", "The left half of the picture without path tracing, the right half with it. Both are worked out then, so do not judge FPS by it. F2 does the same."),
         Line::Profile => ("Profile", ""),
         Line::Picture => ("Picture after a restart", "How large the game is rendered before it is upscaled. It counts most for FPS. Choose, save your game, then restart it below."),
-        Line::Relaunch => ("Restart the game", "Closes the game and starts it again with the picture and the profile chosen here. What you did not save is lost."),
+        Line::Look => ("Settings after a restart", "Optimised: the light settings path tracing replaces are on Low, for more FPS. Your own: yours as you had them, only to compare. Path tracing goes over them either way."),
+        Line::Relaunch => ("Restart the game", "Closes the game and starts it again with what is chosen here. What you did not save is lost."),
         Line::Rendered => ("Rendered at", "The size of the picture that is traced, and the size it is shown at."),
         Line::Upscaling => ("Upscaled with", "What makes the traced picture as large as the screen."),
         Line::Denoiser => ("Denoiser", "What cleans the grain of the rays. Path tracing needs Ray Reconstruction."),
         Line::Paths => ("Paths a pixel", "How many paths of light start at each pixel, and how often each may bounce."),
         Line::Card => ("Graphics card", "How busy the card is. Below 90 %, something else holds the game back."),
         Line::Taken(i) => (catalog::words(TAKEN[i as usize].0).label, TAKEN[i as usize].2),
-        Line::Once => ("Set once by the pack", "Motion blur, depth of field, heat haze and vignettes off. Local light shadows Low, global illumination Medium, reflections High. Change them as you like."),
+        Line::Once => ("Set once by the pack", "Motion blur, depth of field, heat haze and vignettes off. Sun shadows, local light shadows and reflections Low, global illumination Medium. Change them as you like."),
     }
 }
 
@@ -50,6 +52,7 @@ pub(super) fn words(line: Line) -> (&'static str, &'static str) {
 pub(super) fn visible(s: &State, line: Line) -> bool {
     match line {
         Line::Relaunch => launcher().is_some(),
+        Line::Look => look().is_some(),
         Line::Taken(i) => option(s, TAKEN[i as usize].0).is_some(),
         _ => true,
     }
@@ -69,6 +72,7 @@ fn steps(s: &State, line: Line, status: &tracing_::Status) -> Option<(Steps, boo
         Line::Split => (all(2, Some(status.split.into())), true),
         Line::Profile => (all(PROFILES.len(), status.profile), false),
         Line::Picture if launcher().is_some() => (all(PICTURES.len(), Some(wanted(s, status))), false),
+        Line::Look => (all(LOOKS.len(), s.menu.look.or_else(look)), false),
         _ => return None,
     })
 }
@@ -97,6 +101,13 @@ pub(super) fn setting(s: &State, line: Line) -> Setting {
                 tag = Some("Needs a restart".into());
             }
             Control::Stepper { value: PICTURES[index].1.into(), index, count: PICTURES.len() }
+        }
+        (Line::Look, Some((steps, _))) => {
+            let index = steps.at.unwrap_or(0);
+            if look().is_some_and(|now| now != index) {
+                tag = Some("Needs a restart".into());
+            }
+            Control::Stepper { value: LOOKS[index].1.into(), index, count: LOOKS.len() }
         }
         (Line::Relaunch, _) => Control::Button(if s.menu.armed { "Press again to restart" } else { "Restart" }.into()),
         _ => return fixed(figure(line, &status)),
@@ -143,11 +154,16 @@ pub(super) fn info(s: &State, line: Line) -> Info {
             info.notice = Some("Start the game with Play.cmd to change it from here.".into());
         }
         Line::Picture => {
-            let (key, name, line, _) = PICTURES[wanted(s, &status)];
-            if key == "dlaa" {
+            let picked = wanted(s, &status);
+            let name = PICTURES[picked].1;
+            if large(picked, status.sizes) {
                 info.notice = Some("High VRAM and RAM usage.".into());
             }
-            info.facts = vec![fact("Applies", "After a restart"), fact(name, line)];
+            info.facts = vec![fact("Applies", "After a restart"), fact(name, &line_of(picked, status.sizes))];
+        }
+        Line::Look => {
+            let now = look().map_or("Not known", |i| LOOKS[i].1);
+            info.facts = vec![fact("Applies", "After a restart"), fact("Now", now)];
         }
         Line::Taken(i) => {
             if let Some(opt) = option(s, TAKEN[i as usize].0) {
@@ -173,7 +189,7 @@ pub(super) fn edit(s: &mut State, line: Line, action: Action, now: Instant) -> b
         if std::mem::replace(&mut s.menu.armed, true) {
             s.menu.armed = false;
             let profile = status.profile.map_or("normal".into(), |i| PROFILES[i].0.to_lowercase());
-            let done = relaunch(&profile, PICTURES[wanted(s, &status)].0);
+            let done = relaunch(&profile, PICTURES[wanted(s, &status)].0, s.menu.look);
             s.menu.report(done.map_err(|why| format!("Not restarted: {why}")), "The game closes and starts again...");
         }
         return true;
@@ -215,13 +231,17 @@ pub(super) fn commit(s: &mut State, line: Line, index: usize) {
             Ok(format!("Profile: {}.", PROFILES[index].0))
         }
         Line::Picture => {
-            let large = tracing_::status().and_then(|s| s.sizes).is_some_and(|[_, _, w, h]| w * h > DLAA_MOST);
-            if PICTURES[index].0 == "dlaa" && large {
+            let too_large = tracing_::status().and_then(|s| s.sizes).is_some_and(|[_, _, w, h]| w * h > DLAA_MOST);
+            if PICTURES[index].0 == "dlaa" && too_large {
                 Err("DLAA goes up to 2560 x 1440 (3440 x 1440 on wide screens).".into())
             } else {
                 s.menu.picture = Some(index);
                 Ok(format!("{} after a restart.", PICTURES[index].1))
             }
+        }
+        Line::Look => {
+            s.menu.look = Some(index);
+            Ok(format!("{} settings after a restart.", LOOKS[index].1))
         }
         _ => return,
     };

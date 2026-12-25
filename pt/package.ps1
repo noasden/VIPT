@@ -1,9 +1,9 @@
 # Makes the zip that players download:   pt\package.ps1   ->   dist\VODKA-PathTracing-<version>.zip and SHA256SUMS.txt
 #   -SkipBuild   takes the programs already built with "pt\build.ps1 -Release" and "pt\build.ps1 -Release -Big"
-#   -Standard, -Dlaa   those two programs, if they are somewhere else
+#   -Standard, -Large   those two programs, if they are somewhere else
 # In the zip: our two programs, the launcher, VODKA's replaced shaders, the licences and the full source code.
 # Not in the zip: the game, and the files of NVIDIA, Microsoft and SDL (the launcher gets those from their makers).
-param([switch]$SkipBuild,[string]$Standard='',[string]$Dlaa='')
+param([switch]$SkipBuild,[string]$Standard='',[string]$Large='')
 $ErrorActionPreference='Stop'
 $repo=Split-Path $PSScriptRoot; $vodka='vodka-0.9.2'; $name='VODKA-PathTracing'
 function Find-One([string]$file,[string]$pattern){
@@ -19,18 +19,18 @@ try{
     if("vodka-$(Find-One 'apps\larp\Cargo.toml' '(?m)^version = "([^"]+)"')" -ne $vodka){throw "This repository is no longer $vodka`: change it here and in the launcher."}
     if(git status --porcelain){throw 'Commit your changes first: the zip holds the source code of the last commit.'}
     if(!$SkipBuild){
-        & "$PSScriptRoot\build.ps1" -Release -Big; if($LASTEXITCODE){throw 'The DLAA program does not compile.'}
+        & "$PSScriptRoot\build.ps1" -Release -Big; if($LASTEXITCODE){throw 'The large program does not compile.'}
         & "$PSScriptRoot\build.ps1" -Release; if($LASTEXITCODE){throw 'The standard program does not compile.'}
     }
     if(!$Standard){$Standard="$repo\target\pt\release\vodka.exe"}
-    if(!$Dlaa){$Dlaa="$repo\target\pt-big\release\vodka.exe"}
+    if(!$Large){$Large="$repo\target\pt-big\release\vodka.exe"}
 
     $dist="$repo\dist"; $top="$dist\$name"
     if(Test-Path -LiteralPath $top){Remove-Item -LiteralPath $top -Recurse -Force}
     foreach($d in 'versions','source',"$vodka\scripts","$vodka\licenses","$vodka\shader-replace"){$null=New-Item -ItemType Directory -Force "$top\$d"}
     Copy-Item -LiteralPath $Standard "$top\versions\vodka-pt-$version.exe"
-    Copy-Item -LiteralPath $Dlaa "$top\versions\vodka-pt-$version-dlaa.exe"
-    if((Get-FileHash $Standard).Hash -eq (Get-FileHash $Dlaa).Hash){throw 'The two programs are the same.'}
+    Copy-Item -LiteralPath $Large "$top\versions\vodka-pt-$version-large.exe"
+    if((Get-FileHash $Standard).Hash -eq (Get-FileHash $Large).Hash){throw 'The two programs are the same.'}
     # Texts for Windows: its Notepad and cmd.exe want both characters at the end of a line.
     foreach($f in Get-ChildItem "$PSScriptRoot\launcher" -File){
         [IO.File]::WriteAllText("$top\$($f.Name)",([IO.File]::ReadAllText($f.FullName) -replace "`r?`n","`r`n"),(New-Object Text.UTF8Encoding($false)))

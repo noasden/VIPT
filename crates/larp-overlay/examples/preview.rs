@@ -54,12 +54,14 @@ fn main() -> Result<(), Box<dyn Error>> {
         ]),
         picture: Some(2),
         picked: 2,
+        looks: vec!["Optimised".into(), "Your own".into()],
+        about: "Optimised: lights on Low, more FPS. Your own: only to compare. Path tracing goes over both.".into(),
         launcher: true,
         takes: pairs(&[
             ("Forced on", "Ray Reconstruction. Upscaling must be DLSS"),
             ("Switched off", "The game's own global illumination and reflections: ours take their place"),
             ("Replaced", "Sun shadows, local light shadows, water lighting near you"),
-            ("Keep off", "Frame generation, Raw reflections, Neural Rendering: not tested with it"),
+            ("Keep off", "Frame generation, Raw reflections, Neural Rendering. Soft shadows: Low"),
         ]),
         keys: pairs(&[
             ("F1", "This menu"), ("F2", "Side by side"), ("F3", "Path tracing on or off"), ("F5", "On-foot controls"),
@@ -74,6 +76,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     traced.split = true;
     traced.picked = 3;
     traced.sure = true;
+    traced.look = 1;
     traced.focus = Some(Target::Relaunch);
     traced.hover = Some(Target::Profile(2));
     traced.status = Some(("Path tracing off".into(), false));

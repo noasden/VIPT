@@ -33,11 +33,17 @@ choices and your settings stay. You can then delete the old programs in
 "versions", and the old "vodka-0.9.1" folder if there is one.
 In a new folder instead, it starts from your normal VODKA's save.
 
+WHICH PICTURE
+1440p: DLSS Quality. 4K: DLSS Performance. Those are the recommended ones.
+DLAA at 1440p, and DLSS Quality or Balanced at 4K, are for cards with 12 GB or
+more: far fewer FPS, high VRAM and RAM usage.
+
 KEYS
 F1 = path tracing menu: is it on, FPS, video memory, all the keys, the four
      profiles (they change at once), and a button that restarts the game in
-     DLSS Performance, Balanced, Quality or DLAA. SAVE YOUR GAME before you
-     restart.
+     DLSS Performance, Balanced, Quality or DLAA, with the pack's VODKA
+     settings (Optimised: more FPS) or your own (to compare). SAVE YOUR
+     GAME before you restart.
 F3 = path tracing on / off
 F2 = split screen: original on the left, path tracing on the right
 F10 = VODKA's own settings. The last tab, Path tracing, has what F1 has, works
@@ -48,7 +54,9 @@ YOUR FILES ARE SAFE
 This pack plays on a COPY of your save, in its "data" folder. Your VODKA,
 its settings, your original save and the game are never changed.
 Your graphics settings are saved in "settings-backup" before the pack uses
-its own. To get yours back: Play.cmd, then S.
+its own. To get yours back: F1, VODKA settings, Your own, Restart. Or
+Play.cmd, then S. That is only to compare: path tracing goes over the light
+settings either way, and high ones cost FPS and video memory for nothing.
 What you do in the game with this pack stays in the pack's save.
 To remove everything: delete the pack's folder.
 
@@ -60,7 +68,7 @@ IF SOMETHING IS WRONG
 - Too slow: F1, then the Light profile, or Picture: Balanced or Performance.
   F3 turns the path tracing off.
 - F1 says "Paused": the line under it says why. Most often the upscaler is no
-  longer DLSS, or DLAA was chosen in F10 instead of F1.
+  longer DLSS, or a larger picture was chosen in F10 instead of F1.
 - Grainy picture: F10, Graphics, "Sharpness" off (at once), or
   "Texture sharpness" on soft (next start).
 - The first start is very long: your compiled shaders were not found.

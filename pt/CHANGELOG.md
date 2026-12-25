@@ -13,7 +13,14 @@ VODKA 0.9.2.
 - **Dark patches after a change of picture**: when more rays were asked for than fit, the pixels left out learned that no light comes there, and High and Max stayed less exact than Normal for seconds. They now wait for their turn and keep what they knew.
 - **A Path tracing tab in F10**, the last one, with what F1 offers: on and off, side by side, profile, picture, restart, what is running. It works with a controller. F1 stays as it was. A run without path tracing has VODKA's own tabs only.
 - **Both menus say what becomes of VODKA's settings**: which are forced on, switched off, replaced or better kept off. The tab gives each one's reason and your own value, and those rows carry a "Path tracing" mark in the other tabs of F10.
-- The tab says "High VRAM and RAM usage" when DLAA is chosen.
+- **DLSS Quality and Balanced at 4K**, for cards with 12 GB or more. Until now 4K was always DLSS Performance. That stays the recommended one there; on 3440x1440, Quality is now possible too. They use the program that DLAA uses.
+- **DLAA takes 627 MB less video memory**: 966 MB for the path tracing instead of 1593, for the same picture. The room kept for sizes that DLAA never had is gone.
+- **The shade of trees is path traced.** It was the game's own: one dark patch with its "Soft shadows" on High, as sharp as a knife on Low. Now the rays alone say it: sharp near what casts it, softer the farther up the branch is, as the size of the sun makes it. As much light gets through as in the game's sharpest shade, and it flickers less. Trees so far off that the rays only know them as solid lumps keep the game's shade, and so do people under leaves.
+- "Soft shadows" is set to Low, at no cost: on higher values the game's shade is so blurred that it hides light from the rays.
+- **What path tracing replaces is set to its lowest value**: the game's own reflections and sun shadows are now on Low, as local light shadows were. In the street, under clouds, in full sun and at night, the picture looked the same. A value you had chosen yourself stays.
+- **What these settings cost, measured** on an RTX 3060 Ti (8 GB), DLSS Quality at 1440p, path tracing on. Shadows, reflections and global illumination on Ultra: less than half the FPS, because they overflow the video memory. Every light setting on High: about 20 % slower. VODKA's original values: the same FPS as the pack's.
+- **Your own settings or the optimised ones, from the menus**: F1 and F10 can start the game again with those of the pack (**Optimised**), or with yours as you had them (**Your own**), to compare. Path tracing goes over them either way. Each set keeps what you change in it.
+- The tab says "High VRAM and RAM usage" for DLAA, and for the pictures at 4K that need as much.
 - A little less flicker near lights that few rays find.
 - Four more materials (varnished objects, a worn fabric, furry ground) and the boards of road signs have their own colours in reflections. The letters of road signs are still missing there.
 

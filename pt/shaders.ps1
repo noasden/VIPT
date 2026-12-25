@@ -1,5 +1,5 @@
 # Compiles the path tracing's shaders, several at a time, next to their sources.
-#   -Only paths,look   only those.   -Big   more than 2.1 million pixels per frame (DLAA at 1440p).
+#   -Only paths,look   only those.   -Big   more than 2.1 million pixels per frame (DLAA at 1440p, DLSS Quality at 4K).
 param([string]$Dxc='',[switch]$Big,[string[]]$Only=@(),[int]$Threads=8)
 $ErrorActionPreference='Stop'
 $full="$(Split-Path $PSScriptRoot)\crates\larp-gpu\src\full_pt"

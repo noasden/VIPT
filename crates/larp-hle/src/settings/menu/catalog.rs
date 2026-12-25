@@ -136,7 +136,7 @@ pub(super) fn groups(tab: Tab) -> &'static [Group] {
 
 const TRACING: &[Group] = &[
     group("Light", &[Item::Tracing(Line::Power), Item::Tracing(Line::Split), Item::Tracing(Line::Profile)]),
-    group("Picture", &[Item::Tracing(Line::Picture), Item::Tracing(Line::Relaunch)]),
+    group("Picture", &[Item::Tracing(Line::Picture), Item::Tracing(Line::Look), Item::Tracing(Line::Relaunch)]),
     group("Running now", &[
         Item::Tracing(Line::Rendered), Item::Tracing(Line::Upscaling), Item::Tracing(Line::Denoiser),
         Item::Tracing(Line::Paths), Item::Tracing(Line::Card),
@@ -146,7 +146,7 @@ const TRACING: &[Group] = &[
         Item::Tracing(Line::Taken(3)), Item::Tracing(Line::Taken(4)), Item::Tracing(Line::Taken(5)),
         Item::Tracing(Line::Taken(6)), Item::Tracing(Line::Taken(7)), Item::Tracing(Line::Taken(8)),
         Item::Tracing(Line::Taken(9)), Item::Tracing(Line::Taken(10)), Item::Tracing(Line::Taken(11)),
-        Item::Tracing(Line::Taken(12)), Item::Tracing(Line::Once),
+        Item::Tracing(Line::Taken(12)), Item::Tracing(Line::Taken(13)), Item::Tracing(Line::Once),
     ]),
 ];
 

@@ -141,6 +141,8 @@ pub(super) struct Menu {
     /// The path tracing as last shown, and the picture picked for its next start.
     tracing: Option<larp_gpu::path_tracing::Status>,
     picture: Option<usize>,
+    /// And the settings.
+    look: Option<usize>,
 }
 
 impl Menu {

@@ -1767,7 +1767,7 @@ fn the_path_tracing_tab_does_what_f1_does() {
     use larp_gpu::path_tracing::{PROFILES, TAKEN, status};
     use tracing_tab::{Line, words};
     let launcher = std::env::current_exe().unwrap();
-    if !isolated(&[("VODKA_PT_FULL", "1"), ("VODKA_PT_LAUNCHER", launcher.to_str().unwrap())]) { return }
+    if !isolated(&[("VODKA_PT_FULL", "1"), ("VODKA_PT_LAUNCHER", launcher.to_str().unwrap()), ("VODKA_PT_SETTINGS", "pathtracing")]) { return }
     let mut s = menu_with_options();
     assert_eq!(Tab::shown(), Tab::ALL);
     let now = Instant::now();
@@ -1827,6 +1827,13 @@ fn the_path_tracing_tab_does_what_f1_does() {
     assert!(act(&mut s, Action::Press, now) && s.menu.armed);
     act(&mut s, Action::Select(Item::Tracing(Line::Picture)), now);
     assert!(!s.menu.armed);
+    // The settings, likewise.
+    on(&mut s, Line::Look);
+    assert!(!act(&mut s, Action::Step(-1), now));
+    act(&mut s, Action::Step(1), now);
+    assert_eq!(s.menu.look, None);
+    act(&mut s, Action::Select(Item::Tracing(Line::Relaunch)), now);
+    assert_eq!((s.menu.look, pathtracing::look()), (Some(1), Some(0)));
     // Nothing of all this went into VODKA's own settings.
     assert!(s.opts.iter().all(|o| o.wanted.is_none()));
 
@@ -1847,8 +1854,9 @@ fn draw_tracing(s: &mut State) {
     use tracing_tab::Line;
     larp_gpu::path_tracing::side_by_side(false);
     (s.menu.picture, s.menu.status) = (None, None);
-    for (name, line) in [("tab", Line::Power), ("tab-forced", Line::Taken(2)), ("tab-dlaa", Line::Picture)] {
+    for (name, line) in [("tab", Line::Power), ("tab-forced", Line::Taken(2)), ("tab-dlaa", Line::Picture), ("tab-look", Line::Look), ("tab-once", Line::Once), ("tab-mirrors", Line::Taken(3))] {
         s.menu.picture = (line == Line::Picture).then_some(3);
+        s.menu.look = (line == Line::Look).then_some(1);
         select(s, Tab::PathTracing, Item::Tracing(line));
         let mut view = view::build(s);
         for row in &mut view.rows {

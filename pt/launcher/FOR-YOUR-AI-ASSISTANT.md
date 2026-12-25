@@ -59,7 +59,7 @@ Close the game, then copy **what is inside** the zip's folder over the old pack'
 
 The pack uses the settings of the PC where the path tracing was tested. The list is in `path-tracing-settings.ini` and can be edited.
 
-- **Always set**: local shadows on the lowest value (the path tracing replaces them), global illumination on `medium` (it misbehaves a little on `low`), reflections on `high`, screen effects off (motion blur, depth of field, vignettes, heat haze).
+- **Always set**: local light shadows, sun shadows and reflections on the lowest value (the path tracing replaces them), soft shadows on `low` (higher values blur the game's shade so much that it hides sunlight from the rays under trees), global illumination on `medium` (it misbehaves a little on `low`), screen effects off (motion blur, depth of field, vignettes, heat haze).
 - **Put back to the original value, only if the person had changed them**: what the path tracing plugs into, such as ray traced shadows, volumetrics, raw reflections or Neural Rendering. Nothing else was tested.
 - **Left as they are**: HDR, FPS limit, textures, crowd, traffic, draw distance, key bindings, controller, field of view, Reflex.
 - **At every start**: the right DLSS mode, and frame generation off (never tested with the path tracing). Mods are off too.
@@ -78,6 +78,21 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\launch.ps1 -MySettings
 powershell -NoProfile -ExecutionPolicy Bypass -File .\launch.ps1 -PathTracingSettings
 ```
 
+In game, F1 and F10 (Path tracing) offer the same choice for the next start: **Optimised** or **Your own**. Each set is kept apart, with what is changed in it, so going from one to the other loses nothing. The menus call `launch.ps1 -Settings mine` or `-Settings pathtracing`. `-PathTracingSettings` is different: it writes the tested values again.
+
+**Optimised** is the one to play with. **Your own** is there to compare: path tracing goes over the light settings either way, so high values cost without showing. One exception: with "Soft shadows" above Low, less sun gets through trees. Measured on an RTX 3060 Ti (8 GB), DLSS Quality at 1440p, path tracing on:
+
+| Light settings | Time of the card a frame |
+|---|---|
+| Pack | 66 ms at night, 59 ms in the sun |
+| All at their lowest | 66 ms at night, 57 ms in the sun |
+| VODKA's original values | as the pack |
+| All on High | 72 ms in the sun |
+| Shadows, reflections and global illumination on Ultra | 152 ms at night |
+| All on Ultra | 160 ms at night, 170 ms in the sun |
+
+Ultra asks for 9 to 10 GB of video memory: on an 8 GB card that overflows, and everything slows down. A card with more memory loses less.
+
 With their own settings, the game may take other steps than the tested ones: if the picture is broken or the path tracing does not turn on, use `-PathTracingSettings`.
 
 ### What each VODKA setting does while the path tracing is on
@@ -88,13 +103,13 @@ Checked in the code. The path tracing does not override everything: it replaces 
 |---|---|
 | Ray Reconstruction | Ignored: always on, model F (E on drivers older than 580). With F3 off, your own choice counts again |
 | Upscaler | **Must be DLSS.** With FSR, XeSS or the game's own, the path tracing pauses and F1 says so: nothing else can clean its picture |
-| Upscaler mode | Counts: it is the number of pixels that are path traced, so the setting that changes FPS the most. Use F1 or `Play.cmd` to change it, because DLAA needs the other program |
+| Upscaler mode | Counts: it is the number of pixels that are path traced, so the setting that changes FPS the most. Use F1 or `Play.cmd` to change it, because DLAA, and Quality at 4K, need the other program |
 | Upscaler sharpening, sharpening filter | Count. Sharpening also sharpens what noise is left, but no longer in flat areas |
 | Global illumination | Replaced: the rays and probes it pays for are skipped. `medium` is kept because the few steps that remain misbehave a little on `low` |
-| Local light shadows | Replaced on surfaces. The game still draws them for headlights, haze and hair: `low` saves FPS |
-| Sun shadows, sun screen-space shadows | Replaced on surfaces. The game still draws its shadow maps, which haze, hair and the far distance use |
+| Local light shadows | Replaced on surfaces. The game still draws them for headlights, haze and hair: `low` is enough |
+| Sun shadows, sun screen-space shadows | Replaced on surfaces. The game still draws its shadow maps, which haze, hair and the far distance use: `low` is enough. Leave the screen-space ones on default |
 | Ray-traced sun, local, distant and moving shadows | Replaced: leave them on their original value, they would be paid for twice |
-| Reflections | Our rays replace what is reflected, but go through the game's last reflection steps: the quality still sets how fine those are. `high` |
+| Reflections | Replaced. Ours are traced at the full size of the picture whatever this says: `low` |
 | Raw reflections, full-detail reflections | Leave on default: they change the very steps the path tracing uses |
 | Water reflection size, water lighting | Mostly replaced near the camera (sea, rivers, pools). They still count in the distance |
 | Volumetrics, fog lighting | Still the game's, with some of our light added to the haze |
@@ -105,7 +120,7 @@ Checked in the code. The path tracing does not override everything: it replaces 
 | Textures, anisotropic filtering, draw distance, crowd, traffic, vehicles | Count as usual. More things on screen also make every ray slower |
 | Mods | Off in this pack |
 
-With **F3 off**, every setting counts again, *with the values the pack has set*: local shadows are then on `low`. To compare fairly with the original game, use their normal VODKA.
+With **F3 off**, every setting counts again, *with the values the pack has set*: local light shadows, sun shadows and reflections are then on `low`. To compare fairly with the original game, use their normal VODKA.
 
 ## If a folder is empty or wrong
 
@@ -132,7 +147,7 @@ NVIDIA driver: 580 or newer recommended. Below that, the denoiser uses an older 
 
 ## In game
 
-- **F1**: the path tracing menu. State (On, Starting, Paused with the reason, Off), FPS and video memory, what the picture is made of, every key, the four profiles (applied at once) and the picture (DLSS Performance, Balanced, Quality, DLAA). The picture needs a restart: the button must be pressed twice, closes the game and starts it again through `launch.ps1`. **Unsaved progress is lost**, so save first. Mouse, keyboard or controller.
+- **F1**: the path tracing menu. State (On, Starting, Paused with the reason, Off), FPS and video memory, what the picture is made of, every key, the four profiles (applied at once), the picture (DLSS Performance, Balanced, Quality, DLAA) and the VODKA settings (Optimised, Your own). The last two need a restart: the button must be pressed twice, closes the game and starts it again through `launch.ps1`. **Unsaved progress is lost**, so save first. Mouse, keyboard or controller.
 - **F10, Path tracing** (the last tab): the same as F1, in VODKA's own menu, so also with a controller. It lists each VODKA setting the path tracing forces, switches off or replaces, with the reason and the person's own value.
 - **F3**: path tracing on / off. Stand still for 2 or 3 seconds afterwards, the picture settles.
 - **F2**: split screen, original on the left, path tracing on the right. The path tracing must be on.
@@ -152,7 +167,7 @@ They can be changed in game, in the F1 menu.
 | `high` | twice the paths asked for, 2500 m | Tried in game with version 29 |
 | `max` | even more, 8 bounces, 3500 m | Tried in game with version 29 |
 
-No pixel gets more than about 2.5 rays (2 at 4K performance): `max` asks for four and shares what fits between the pixels, others in each frame. `high` and `max` are each a little closer to the truth than the one before; the difference is small. Start with `normal`, then try the others if there are FPS to spare.
+No pixel gets more than about 2.5 rays (2 at 4K performance and in ultrawide DLAA): `max` asks for four and shares what fits between the pixels, others in each frame. `high` and `max` are each a little closer to the truth than the one before; the difference is small. Start with `normal`, then try the others if there are FPS to spare.
 
 ## Resolution
 
@@ -160,14 +175,16 @@ The launcher and the F1 menu offer the same pictures, and pick the right program
 
 | Picture | Program | 1920x1080 | 2560x1440 | 3440x1440 | 3840x2160 |
 |---|---|---|---|---|---|
-| `-Image quality` (recommended) | `versions\vodka-pt-0.3.3.exe` | DLSS quality | DLSS quality | DLSS balanced | DLSS performance |
-| `-Image balanced` | the same | DLSS balanced | DLSS balanced | DLSS balanced | DLSS performance |
-| `-Image performance` | the same | DLSS performance | DLSS performance | DLSS performance | DLSS performance |
-| `-Image dlaa` | `versions\vodka-pt-0.3.3-dlaa.exe` | DLAA | DLAA | DLAA | refused, too heavy |
+| `-Image quality` | standard, or **large** | DLSS quality | DLSS quality | **DLSS quality** | **DLSS quality** |
+| `-Image balanced` | standard, or **large** | DLSS balanced | DLSS balanced | DLSS balanced | **DLSS balanced** |
+| `-Image performance` | standard | DLSS performance | DLSS performance | DLSS performance | DLSS performance |
+| `-Image dlaa` | **large** | **DLAA** | **DLAA** | **DLAA** | refused, too heavy |
 
-DLAA renders 2.25 times as many pixels as quality: far fewer FPS, and about 1.2 GB more video memory. It is for cards with 12 GB or more. With 8 GB of video memory and 16 GB of RAM both fill up: about 6 FPS, and one start out of two closed the game while it loaded. On a 16 GB card, quality is the picture to compare it with first.
+In bold: with the large program, `versions\vodka-pt-0.3.3-large.exe`. The others use `versions\vodka-pt-0.3.3.exe`. Recommended: quality up to 2560x1440, balanced at 3440x1440, performance at 3840x2160. The launcher only takes the large program when that picture was asked for.
 
-The standard program handles at most 2.1 million pixels per frame. If DLAA is chosen in F10 instead of F1 at 1440p (3.7 million), the path tracing pauses, the game's own light comes back and F1 says why.
+DLAA at 1440p and DLSS quality at 4K both render 3.7 million pixels, 2.25 times as many as quality at 1440p: far fewer FPS, and more video memory (about 530 MB for the path tracing itself, plus what the game and Ray Reconstruction need for the larger picture). They are for cards with 12 GB or more. On an RTX 3060 Ti with 8 GB, and 16 GB of RAM, both filled up: about 6 FPS, and one start out of two closed the game while it loaded. That was before the large program gave 627 MB back; it was not tried there again. On a 16 GB card, quality at 1440p is the picture to compare DLAA with first.
+
+The standard program handles at most 2.1 million pixels per frame. The large one takes 5 million. If a larger picture is chosen in F10 instead of F1 (DLAA at 1440p is 3.7 million), the path tracing pauses, the game's own light comes back and F1 says why.
 
 To change the resolution: `-Resolution 3840x2160`, or `resolution` in `config.json`.
 
@@ -199,6 +216,10 @@ Still worked out by the game: headlights and tail lights of vehicles (on purpose
 
 - **Night**: the coloured spots that came and went whenever a car passed are gone, and what windows and water mirror keeps its colours when the game is started at night.
 - **High and Max** trace the paths they promise, and Max is 12 to 13 % faster in DLAA than it would be without a bound.
+- **DLSS Quality and Balanced at 4K**, for cards with 12 GB or more, and 627 MB less video memory in DLAA.
+- The game's own reflections and sun shadows, which path tracing replaces, are on their lowest value.
+- The shade of trees is path traced: sharp near what casts it, softer farther away.
+- **Optimised or your own VODKA settings**, chosen in F1 or F10 for the next start.
 - **A Path tracing tab in F10**, with what F1 offers. It works with a controller.
 - Both menus say which of VODKA's settings path tracing forces on, switches off or replaces, and why.
 
@@ -212,7 +233,7 @@ All versions: `pt/CHANGELOG.md` in the source code.
 
 **Seen in game with earlier versions only**: interiors, DLAA at 1440p on an RTX 5080 (about 22 FPS), vehicle paint in reflections.
 
-**Not seen in the real game yet**: the screens of 0.2.9 (tested on a made-up screen, on the card, through the real code), the wave light under piers of 0.2.8, and the bound on Max in DLAA (tested outside the game at the same size; in the game, DLAA was only seen with `normal`).
+**Not seen in the real game yet**: the screens of 0.2.9 (tested on a made-up screen, on the card, through the real code), the wave light under piers of 0.2.8, DLSS Quality and Balanced at 4K, the smaller memory of the large program and the bound on Max in DLAA (all three tested outside the game, at the size of DLAA; in the game, DLAA was only seen with `normal`, before those changes).
 
 **Never tested**: frame generation, mods, other cards.
 
