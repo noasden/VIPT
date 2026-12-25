@@ -1,4 +1,4 @@
-VODKA PATH TRACING 0.3.3 (made on VODKA 0.9.2)
+VODKA PATH TRACING 0.3.4 (made on VODKA 0.9.2)
 
 Replaces the game's lighting with path tracing: sun, shadows, lamps,
 bounced light, reflections, glass and water.

@@ -2,6 +2,18 @@
 
 The version is that of the path tracing. The VODKA it is made on is given with it.
 
+## 0.3.4
+
+VODKA 0.9.2.
+
+- **Dark walls at night no longer drift from one colour to another.** What rare, very bright rays bring is given back evenly to all that lies around. It was averaged over too few frames, and whole walls breathed with it. In the game, on one hotel front, the places that moved most went from 8 to 10 % down to 5 to 6 %, about as much as without path tracing. On a second one they went from 15 % to 7 to 11 %; the game alone has 3 to 5 % there.
+- **Shade near lamps gets the light it was missing.** Where a lamp stands close to a wall, what our rays found there was cut far too low before it was kept, and everything that wall lights stayed too dark. Against a reference of thousands of rays, the darkest parts of a lit front had lost 9 % once settled. Now 2 %. No more noise, and light follows as fast as before.
+- **The grain of plaster under grazing light is back.** The denoiser is told where the light comes from, so that relief is not taken for noise. A lamp that shines along a wall counted for far too little there. Fine grain on such a wall is now as strong as in the game without path tracing.
+- **Walls no longer start from nothing as the camera moves.** Our memory of the light is kept in boxes, small ones near the camera and larger ones farther off. Where the size changed, the new boxes knew nothing and the wall showed dark squares until they had learned. They now take over what the box of the size above or below knew. On a test wall, with the change forced, the darkest tenth stayed at 97 % of its light in the first frame instead of 83 to 88 %.
+- **Curtains right under a lamp are lit evenly.** Below a strip light in a hotel room, squares of the cloth were lit by the game and the ones beside them by our rays, with hard steps in between. The rule that leaves a lamp's own shade to the game took the folds of the curtain for one.
+- **Trunks with a string of lights around them are lit again.** For our rays the string is one closed shell, a little off the trunk: every ray that left the trunk ran into its inside, and a palm right beside a street lamp stayed dark. The inside of such a shell no longer counts.
+- As fast as 0.3.3, in the street at night and by day.
+
 ## 0.3.3
 
 VODKA 0.9.2.

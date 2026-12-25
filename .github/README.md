@@ -15,11 +15,11 @@ Path traced lighting for the console version of the game, on PC. An unofficial v
 - Windows 10 or 11, and the game running with VODKA 0.9.2 or 0.9.1.
 - About 1 GB of free space.
 
-**Performance.** On an RTX 3060 Ti at 1440p DLSS Quality, 0.3.3 runs at 16 to 17 FPS in a busy street with the Normal profile, by day, in the rain and at night, and at 14 with Max. Some places are heavier. The original holds 30 there. On an RTX 5080 at 1440p DLAA, about 22 FPS, with an earlier version. Lighter profiles and DLSS modes help. AMD and Intel cards cannot run it: it depends on Ray Reconstruction.
+**Performance.** On an RTX 3060 Ti at 1440p DLSS Quality, 0.3.4 runs at 16 to 17 FPS in a busy street with the Normal profile, by day, in the rain and at night, and at 14 with Max. Some places are heavier. The original holds 30 there. On an RTX 5080 at 1440p DLAA, about 22 FPS, with an earlier version. Lighter profiles and DLSS modes help. AMD and Intel cards cannot run it: it depends on Ray Reconstruction.
 
 ## Install
 
-1. Download `VODKA-PathTracing-0.3.3.zip` from this repository's **Releases** and extract it into a normal folder, not the game's nor VODKA's.
+1. Download `VODKA-PathTracing-0.3.4.zip` from this repository's **Releases** and extract it into a normal folder, not the game's nor VODKA's.
 2. Save your game and close VODKA.
 3. Double-click `Play.cmd` and press Enter to accept the recommended answers.
 
@@ -62,9 +62,9 @@ Still the game's own: vehicle lights, smoke, hair, clouds, the haze (with some o
 
 **Image**
 
-- Slight flicker can remain in dark scenes and where many coloured lights overlap. Reduced again in 0.3.3.
+- Slight flicker can remain in dark scenes and where many coloured lights overlap. Reduced again in 0.3.4.
 - Residual noise on clothes in the shade, in smoke, and on pale walls lit by many coloured lights.
-- Distant facades are slightly softer than in the original.
+- Distant facades are slightly softer than in the original, and so is distant scenery mirrored in glass.
 - Tinted glass can be slightly off in colour.
 - At night, water does not mirror the lit windows of distant towers.
 - In reflections, vehicles lack dirt and some decals, and road signs lack their letters.

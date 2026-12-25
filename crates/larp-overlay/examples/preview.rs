@@ -31,7 +31,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let choices = |of: &[(&str, &str)]| of.iter().map(|(name, line)| Choice { name: (*name).into(), line: (*line).into() }).collect();
     let pairs = |of: &[(&str, &str)]| of.iter().map(|(a, b)| ((*a).into(), (*b).into())).collect();
     let mut traced = PathTracingView {
-        version: "0.3.3 for VODKA 0.9.2".into(),
+        version: "0.3.4 for VODKA 0.9.2".into(),
         on: true,
         running: true,
         hindered: None,

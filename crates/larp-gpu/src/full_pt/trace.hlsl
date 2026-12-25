@@ -350,6 +350,11 @@ Hit beyond(float3 o, float3 d, float tmin, float tmax)
 #define LAMP_GAP lampGap
 #define HEDGE hedge
 static float gSkip = 0.004;
+// What is wound around a thing, a string of lights on a trunk, is a closed shell
+// for the rays, a little off it. From the trunk they all run into its inside: that
+// does not count. (Not of people, vehicles nor leaves.)
+#define SHELL 0.4
+bool inShell(bool front, float t, uint record) { return !front && t < SHELL && (recordWord(record, 0) & 7u) == 0u; }
 bool clear1(uint which, float3 o, float3 d, float tmax)
 {
     RayDesc r = { o, min(gSkip, 0.5 * tmax), d, tmax };
@@ -358,6 +363,10 @@ bool clear1(uint which, float3 o, float3 d, float tmax)
     // there above it: from below it does not count, as for the sun.
     if (which) q.TraceRayInline(scene1, RAY_FLAG_NONE, 218u, r);
     else q.TraceRayInline(scene, RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 218u, r);
+    WALK(q, 48u)
+    if (q.CommittedStatus() == COMMITTED_NOTHING) return true;
+    if (!which || !inShell(q.CommittedTriangleFrontFace(), q.CommittedRayT(), ((q.CommittedInstanceContributionToHitGroupIndex() & 0xffffffu) + q.CommittedGeometryIndex()) * 116u)) return false;
+    q.TraceRayInline(scene1, RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 218u, r);
     WALK(q, 48u)
     return q.CommittedStatus() == COMMITTED_NOTHING;
 }
@@ -593,7 +602,9 @@ float3 beam(uint i, uint type, float3 axis, float3 v, float3 l, float d2)
     if (b.w & 0xffffffu) t = saturate(float3(b.w & 255u, (b.w >> 8) & 255u, (b.w >> 16) & 255u) / 255.0 + 1.0 - t.y) * t.x;
     return lerp(t, 1.0, saturate(f16tof32(b.y & 65535u) * d2 + asfloat(b.z)));
 }
-float3 lampLight(uint i, float3 p, float3 n, out float3 l, out float distance)
+// "least": from there on it is worked out for surfaces that face it less, or not
+// at all, as if they did that much; "cosine" is how much they do.
+float3 lampLight(uint i, float3 p, float3 n, float least, out float3 l, out float distance, out float cosine)
 {
     uint a = OFF_LAMP + i * LAMP_SIZE;
     float3 centre = lampA(i).xyz, axis = lampB(i).xyz;
@@ -611,13 +622,14 @@ float3 lampLight(uint i, float3 p, float3 n, out float3 l, out float distance)
     float d2 = dot(v, v);
     distance = sqrt(d2);
     l = v / max(distance, 1e-4);
-    float cosine = saturate(dot(n, l));
+    cosine = saturate(dot(n, l));
+    float faces = max(cosine, least);
     float fade = saturate(d2 * asfloat(e.y) + asfloat(e.x));
-    float near = gClose + gNear, value = window(d2, lampA(i).w) * fade * cosine * r2 / (d2 + near);
+    float near = gClose + gNear, value = window(d2, lampA(i).w) * fade * faces * r2 / (d2 + near);
     if (type == 1u)
     {
         float3 o = v + axis * (float(lampMore(i) >> 24) / 255.0);
-        value = window(d2, lampA(i).w) * fade * cosine * r2 / (dot(o, o) + r2 + near);
+        value = window(d2, lampA(i).w) * fade * faces * r2 / (dot(o, o) + r2 + near);
         float c = saturate(-dot(l, axis) * f16tof32(e.z & 65535u) + f16tof32(e.z >> 16));
         float c2 = c * c;
         value *= c * (c2 * c2 * (3.0 - 2.0 * c2) + c - c2);
@@ -631,7 +643,7 @@ float3 lampLight(uint i, float3 p, float3 n, out float3 l, out float distance)
     {
         // Solid angle of the rectangle, kept below a hemisphere.
         float facing = saturate(-dot(l, axis));
-        value = window(d2, lampA(i).w) * fade * cosine * min(r2 * facing / (d2 + 0.25 * r2 + near), 6.2831853) * INV_PI;
+        value = window(d2, lampA(i).w) * fade * faces * min(r2 * facing / (d2 + 0.25 * r2 + near), 6.2831853) * INV_PI;
         if (value > 0.0) value *= doors(i, v, axis);
     }
     if (!(value > 0.0)) return 0.0;
@@ -640,6 +652,7 @@ float3 lampLight(uint i, float3 p, float3 n, out float3 l, out float distance)
     if (lampClip(i) & 2048u) { float b = max(-l.z, 0.0); rgb *= b * b * b * exp(-float3(0.35, 0.07, 0.04) * distance); }
     return rgb * value * max(beam(i, type, axis, v, l, d2), 0.0);
 }
+float3 lampLight(uint i, float3 p, float3 n, out float3 l, out float distance) { float cosine; return lampLight(i, p, n, 0.0, l, distance, cosine); }
 // How much of the sun the clouds let through at p, as the title's own passes
 // have it; p from the camera the lamps were copied with.
 float cloudAt(float3 p)
@@ -944,6 +957,7 @@ bool solidShadow(uint record, uint prim, float2 bary, uint instance, float3 p)
 }
 // Distance to the first thing on the way, or a negative number.
 static uint gBlocker; // its material record
+static bool gInside;  // whether that is the inside of a shell around where the way starts
 float block(uint which, uint mask, float3 o, float3 d, float tmin, float tmax, uint flags = RAY_FLAG_NONE)
 {
     RayDesc r = { o, tmin, d, tmax };
@@ -962,6 +976,7 @@ float block(uint which, uint mask, float3 o, float3 d, float tmin, float tmax, u
     }
     if (q.CommittedStatus() != COMMITTED_TRIANGLE_HIT) return -1.0;
     gBlocker = ((q.CommittedInstanceContributionToHitGroupIndex() & 0xffffffu) + q.CommittedGeometryIndex()) * 116u;
+    gInside = which && inShell(q.CommittedTriangleFrontFace(), q.CommittedRayT(), gBlocker);
     return q.CommittedRayT();
 }
 bool isPerson() { return (recordWord(gBlocker, 0) & 7u) == 1u; }
@@ -1169,6 +1184,7 @@ void sunTrace(uint3 id : SV_DispatchThreadID)
         if (t < 0.0 && second)
         {
             t = block(1u, 0xE5u, o, d, place.person ? 0.03 : skip, sunReach);
+            if (t >= 0.0 && gInside && !place.person) t = block(1u, 0xE5u, o, d, skip, sunReach, RAY_FLAG_CULL_BACK_FACING_TRIANGLES);
             // Somebody's own folds and arms: the title's shadow has them as
             // they are drawn, the rays' scene only roughly.
             if (t >= 0.0 && t < 0.8 && place.person && isPerson()) t = block(1u, 0xE5u, o, d, 0.8, sunReach);

@@ -202,14 +202,15 @@ uint wideTag(int2 c) { return uint((c.x >> 4) & 15) | uint((c.y >> 4) & 15) << 4
 uint fitAt(uint2 tile, uint width) { return OFF_FIT + (tile.y * ((width + 7u) >> 3) + tile.x) * 8u; }
 // Which of ours each lamp of the title's own list is, 1024 x 4 bytes.
 #define OFF_NAME (OFF_FIT + PIXELS / 8u + 8192u)
-// Where our light comes from, for each tile of 8 x 8, 8 bytes; before them 16
-// bytes, the first four how bright the sun is, as OFF_LIGHT has it.
+// Where our light comes from, for each tile of 8 x 8, twice 8 bytes: what the lamps
+// send, then all that bounces; before them 16 bytes, the first four how bright the
+// sun is, as OFF_LIGHT has it.
 #define OFF_RISE (OFF_NAME + 4096u)
 // Water in front of the picture (pane.hlsl, glass.hlsl with -DWATER): 256 bytes as
 // for the glass (176 how many pixels get a ray, 180 how many do not in this frame),
 // then twice 8 bytes a pixel that are kept.
 // This frame's half holds the title's surface until "waterMix" is done with it.
-#define OFF_WATER (OFF_RISE + 16u + PIXELS / 8u + 8192u)
+#define OFF_WATER (OFF_RISE + 16u + PIXELS / 4u + 16384u)
 #define OFF_END (OFF_WATER + 256u + PIXELS * 16u)
 float fogDepth(float k) { return FOG_NEAR * pow(FOG_FAR / FOG_NEAR, k / float(FOG_Z)); }
 float fogSlice(float z) { return float(FOG_Z) * log2(max(z, FOG_NEAR) / FOG_NEAR) / log2(FOG_FAR / FOG_NEAR); }

@@ -40,7 +40,9 @@ const WATERS_SIZE: u64 = 256 + PIXELS * 16;
 /// What each small square of the picture remembers: its lamps, and the light that
 /// bounces on it; then the lamps, close together, and where water lies.
 const KNOWN: u64 = 256 + PIXELS / 4 * 16 + 16384 * 16 + PIXELS / 4 * 3 + 49152 + 17664 + 133120;
-const WORLD: u64 = 65536 + PIXELS * 40 + PIXELS / 16 + SMALL + PIXELS * 56 + 256 + CELLS * 56 + CELLS_LIT * 4 + 64 + RAYS * 16 + PIXELS * 4 + HINTS * (16 + 512 + 512 + 32) + KNOWN + PIXELS * 4 + 256 + PIXELS * 36 + PIXELS / 8 + 8192 + 4096 + 16 + PIXELS / 8 + 8192 + WATERS_SIZE;
+/// Where the light of each tile comes from (`OFF_RISE`).
+const RISES_SIZE: u64 = 16 + PIXELS / 4 + 16384;
+const WORLD: u64 = 65536 + PIXELS * 40 + PIXELS / 16 + SMALL + PIXELS * 56 + 256 + CELLS * 56 + CELLS_LIT * 4 + 64 + RAYS * 16 + PIXELS * 4 + HINTS * (16 + 512 + 512 + 32) + KNOWN + PIXELS * 4 + 256 + PIXELS * 36 + PIXELS / 8 + 8192 + 4096 + RISES_SIZE + WATERS_SIZE;
 const DUMP: usize = 8192;
 /// Groups of 8 x 8 that cover the picture, whichever of its sizes fits in [`PIXELS`].
 const FULL: (u32, u32) = if BIG { (480, 208) } else { (320, 180) };
@@ -132,7 +134,7 @@ pub(crate) const STUFF: u64 = 65536 + PIXELS * 40 + PIXELS / 16 + SMALL + PIXELS
 pub(crate) const SUNNY: u64 = FACE + PIXELS * 36;
 /// What the water passes keep.
 pub(crate) const SEA: u64 = WORLD - WATERS_SIZE;
-pub(crate) const RISE: u64 = WORLD - WATERS_SIZE - (16 + PIXELS / 8 + 8192);
+pub(crate) const RISE: u64 = WORLD - WATERS_SIZE - RISES_SIZE;
 /// What this frame's light is made of: 1 paths on every pixel, 2 the lamps
 /// too, 4 mirrors too, 8 with what glows. 0 none: the picture is the title's.
 static WHOLE: AtomicU32 = AtomicU32::new(0);
@@ -1527,7 +1529,7 @@ mod tests {
         }
         // A pane two metres away over the left half, facing the camera, and the
         // even sky as mirrors see it.
-        const GLASS: u64 = WORLD - WATERS_SIZE - (16 + PIXELS / 8 + 8192) - 4096 - 8192 - PIXELS / 8 - PIXELS * 36 - 256;
+        const GLASS: u64 = WORLD - WATERS_SIZE - RISES_SIZE - 4096 - 8192 - PIXELS / 8 - PIXELS * 36 - 256;
         const PANE: u64 = GLASS + 256 + PIXELS * 4;
         const FOUND: u64 = GLASS + 256 + PIXELS * 20 + PIXELS * 8;
         // And level water two metres ahead over the lower half, a ray for every other pixel.

@@ -62,7 +62,7 @@ def last(big):
     return value('OFF_END')
 def made(big):
     known = {}
-    for name, text in re.findall(r'^(?:pub\(crate\) )?const (PIXELS|CELLS|CELLS_LIT|SMALL|RAYS|HINTS|WATERS_SIZE|KNOWN|WORLD): u64 = (.+?);$', rs, re.M):
+    for name, text in re.findall(r'^(?:pub\(crate\) )?const (PIXELS|CELLS|CELLS_LIT|SMALL|RAYS|HINTS|WATERS_SIZE|KNOWN|RISES_SIZE|WORLD): u64 = (.+?);$', rs, re.M):
         text = re.sub(r'if BIG \{ (.+?) \} else \{ (.+?) \}', r'\1' if big else r'\2', text)
         known[name] = int(eval(text.replace('/', '//'), {'__builtins__': {}}, dict(known)))
     return known['WORLD']

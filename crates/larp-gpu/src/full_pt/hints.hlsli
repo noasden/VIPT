@@ -13,16 +13,36 @@
 float hintKnows(uint v) { return v >= HINT_NEW ? 0.0 : f16tof32(v & 65535u); }
 float hintUsual(uint v) { return f16tof32(((v >> 16) & 0x1fffu) << 3); }
 uint packKnows(float many, float usual, uint side) { return f32tof16(min(many, 60000.0)) | (f32tof16(clamp(usual, 1e-4, 60000.0)) >> 3) << 16 | side << 29; }
+// What a hint keeps of that: its mean over many frames, and in one word that of
+// the last few, only how bright, with of how many ways each of the two is.
+uint cutLog(float v, float least, float steps, float top) { return uint(clamp((log2(max(v, 1e-30)) - least) * steps + 0.5, 0.0, top)); }
+uint packCut(float soon, float ways, float waysSoon) { return cutLog(soon, -20.0, 128.0, 4095.0) | cutLog(ways, 0.0, 42.0, 1023.0) << 12 | cutLog(waysSoon, 0.0, 42.0, 1023.0) << 22; }
+float cutWays(uint v) { return ((v >> 12) & 1023u) ? exp2(float((v >> 12) & 1023u) / 42.0) : 0.0; }
+float2 cutSoon(uint v) { return float2((v & 4095u) ? exp2(float(v & 4095u) / 128.0 - 20.0) : 0.0, v >> 22 ? exp2(float(v >> 22) / 42.0) : 0.0); }
 float3 sideWay(uint side) { float s = side & 1u ? -1.0 : 1.0; return side < 2u ? float3(s, 0, 0) : side < 4u ? float3(0, s, 0) : float3(0, 0, s); }
-uint hintAt(float3 at, float3 n, float away, bool make)
+uint3 hintKey(float3 at, float3 n, float size, uint level)
 {
-    uint level;
-    float size = 4.0 * cellSize(away, level);
     int3 c = int3(floor((at + n * (0.13 * size)) / size));
     float3 a = abs(n);
     uint side = a.x > a.y && a.x > a.z ? (n.x > 0.0 ? 0u : 1u) : a.y > a.z ? (n.y > 0.0 ? 2u : 3u) : n.z > 0.0 ? 4u : 5u;
     uint h = hash32(uint(c.x) ^ hash32(uint(c.y) ^ hash32(uint(c.z) ^ hash32((level | side << 4) + 0x2545f491u))));
-    uint key = hash32(h ^ (uint(c.x) * 0x9e3779b1u + uint(c.y) * 0x85ebca77u + uint(c.z) * 0xc2b2ae3du + side)) | 1u, first = h & (HINTS - 4u), i;
+    return uint3(hash32(h ^ (uint(c.x) * 0x9e3779b1u + uint(c.y) * 0x85ebca77u + uint(c.z) * 0xc2b2ae3du + side)) | 1u, h & (HINTS - 4u), side);
+}
+uint hintFind(uint3 k)
+{
+    [unroll] for (uint i = 0; i < 4u; i++) if (world.Load(OFF_HINT + (k.y + i) * 16u) == k.x) return k.y + i;
+    return NO_HINT;
+}
+// How many ways what a hint takes over from another counts for, at the most.
+#ifndef HINT_HEIR
+#define HINT_HEIR 4096.0
+#endif
+uint hintAt(float3 at, float3 n, float away, bool make)
+{
+    uint level;
+    float size = 4.0 * cellSize(away, level);
+    uint3 its_ = hintKey(at, n, size, level);
+    uint key = its_.x, first = its_.y, side = its_.z, i;
     uint keys[4], used[4];
     [unroll] for (i = 0; i < 4u; i++) { uint2 v = world.Load2(OFF_HINT + (first + i) * 16u); keys[i] = v.x; used[i] = v.y; }
     [unroll] for (i = 0; i < 4u; i++) if (keys[i] == key) return first + i;
@@ -34,9 +54,21 @@ uint hintAt(float3 at, float3 n, float away, bool make)
     world.InterlockedCompareExchange(at_, keys[best], key, old);
     if (old == key) return first + best;
     if (old != keys[best]) return NO_HINT;
-    // What another place knew goes when it is next worked out.
-    world.Store3(at_ + 4u, uint3(gTick, HINT_NEW | side, 0u));
-    return first + best;
+    // The boxes grow and shrink as the camera goes: what the one there until now knew
+    // goes on. With none, what another place knew goes when it is next worked out.
+    uint from = hintFind(hintKey(at, n, size * 2.0, level + 1u)), to = first + best;
+    if (from == NO_HINT && level > 0u) from = hintFind(hintKey(at, n, size * 0.5, level - 1u));
+    uint2 knew = from == NO_HINT ? uint2(HINT_NEW | side, 0u) : world.Load2(OFF_HINT + from * 16u + 8u);
+    if (hintKnows(knew.x) >= HINT_LEAST)
+    {
+        [loop] for (uint j = 0; j < 32u; j++) world.Store4(OFF_HINT_WAY + to * 512u + j * 16u, world.Load4(OFF_HINT_WAY + from * 512u + j * 16u));
+        uint4 cut = world.Load4(OFF_HINT_CUT + from * 32u + 16u);
+        float2 soon = cutSoon(cut.w);
+        world.Store4(OFF_HINT_CUT + to * 32u + 16u, uint4(cut.xyz, packCut(soon.x, min(cutWays(cut.w), HINT_HEIR), min(soon.y, 0.25 * HINT_HEIR))));
+    }
+    else knew = uint2(HINT_NEW | side, 0u);
+    world.Store3(at_ + 4u, uint3(gTick, knew.x, knew.y & 0xff000000u));
+    return to;
 }
 // The hint of a place, or of one beside it, if it knows enough.
 uint hintNear(float3 p, float3 n, float away, uint turn)
@@ -85,9 +117,9 @@ void teachCut(uint hint, float3 cut, uint ways)
 // (false: not known yet, and nothing is to be cut there)
 bool cutKnown(uint hint, out float3 back)
 {
-    float4 v = asfloat(world.Load4(OFF_HINT_CUT + hint * 32u + 16u));
-    bool known = v.w > CUT_LEAST && all(isfinite(v.xyz));
-    back = known ? v.xyz * (gLevel / max(gCam.exposure, 1e-20)) : 0.0;
+    uint4 v = world.Load4(OFF_HINT_CUT + hint * 32u + 16u);
+    bool known = cutWays(v.w) > CUT_LEAST && all(isfinite(asfloat(v.xyz)));
+    back = known ? asfloat(v.xyz) * (gLevel / max(gCam.exposure, 1e-20)) : 0.0;
     return known;
 }
 // Once a frame: what was found goes into the tables.
@@ -137,14 +169,24 @@ void hints(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
         }
         world.Store(OFF_HINT + hint * 16u + 8u, packKnows(many, worth_ / max(faces_, 1e-3), side));
         uint cutAt = OFF_HINT_CUT + hint * 32u;
-        uint4 cut = world.Load4(cutAt);
-        float4 before = head.z >= HINT_NEW ? 0.0 : asfloat(world.Load4(cutAt + 16u));
-        if (!all(isfinite(before))) before = 0.0;
+        uint4 cut = world.Load4(cutAt), kept = head.z >= HINT_NEW ? 0u : world.Load4(cutAt + 16u);
+        if (!all(isfinite(asfloat(kept.xyz)))) kept = 0u;
+        float3 back = asfloat(kept.xyz), told = float3(cut.xyz) / 64.0;
+        float ways = float(cut.w), of_ = cutWays(kept.w);
+        float2 soon = cutSoon(kept.w);
         // Lamps that go on or off (992: how much changed just now): it is found
         // anew then, what is known at once much less.
         float changed = asfloat(world.Load(992));
-        before.w = min(before.w, 1e6) * lerp(CUT_KEEP, 0.02, changed >= 0.0 ? saturate(2.0 * changed) : 0.0);
-        float all__ = before.w + float(cut.w);
+        float anew = changed >= 0.0 ? saturate(2.0 * changed) : 0.0;
+        of_ = min(of_, 1e6) * lerp(CUT_KEEP, 0.02, anew); soon.y = min(soon.y, 1e6) * lerp(CUT_SOON, 0.02, anew);
+        back = of_ + ways > 0.0 ? (back * of_ + told) / (of_ + ways) : 0.0;
+        soon.x = soon.y + ways > 0.0 ? (soon.x * soon.y + lum(told)) / (soon.y + ways) : 0.0;
+        of_ += ways; soon.y += ways;
+        // Such rays are few, and what a few frames say of them comes and goes: a
+        // whole wall was seen to breathe with it. So the long mean counts, unless
+        // the last frames are far from it: then the light did change, and it follows.
+        float l = lum(back), held = clamp(l, soon.x / CUT_STRAY, soon.x * CUT_STRAY);
+        if (held != l) { back *= l > 0.0 ? held / l : 0.0; of_ = min(of_, 2.0 * soon.y); }
         uint sky = world.Load(OFF_HINT + hint * 16u + 12u), was = sky >> 24;
         if (came > 32u)
         {
@@ -153,6 +195,6 @@ void hints(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
             world.Store(OFF_HINT + hint * 16u + 12u, was << 24);
         }
         world.Store4(cutAt, 0u);
-        world.Store4(cutAt + 16u, asuint(all__ > 0.0 ? float4((before.xyz * before.w + float3(cut.xyz) / 64.0) / all__, all__) : 0.0));
+        world.Store4(cutAt + 16u, uint4(asuint(back), packCut(soon.x, of_, soon.y)));
     }
 }

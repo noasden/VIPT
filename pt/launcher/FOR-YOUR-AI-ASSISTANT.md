@@ -1,4 +1,4 @@
-# VODKA path tracing 0.3.3 (made on VODKA 0.9.2): instructions for an AI assistant
+# VODKA path tracing 0.3.4 (made on VODKA 0.9.2): instructions for an AI assistant
 
 You are helping someone who already has the game (the Xbox build, run by VODKA) and a working **VODKA 0.9.2 or 0.9.1** with its shaders already compiled (0.9.2 uses the shaders of 0.9.1 as they are). This pack is a separate copy of VODKA 0.9.2, changed so that path tracing replaces the game's lighting. It contains no game, no save, no shader cache, and none of the files of NVIDIA, Microsoft and SDL that VODKA needs (see "The files of NVIDIA, Microsoft and SDL").
 
@@ -181,7 +181,7 @@ The launcher and the F1 menu offer the same pictures, and pick the right program
 | `-Image performance` | standard | DLSS performance | DLSS performance | DLSS performance | DLSS performance |
 | `-Image dlaa` | **large** | **DLAA** | **DLAA** | **DLAA** | refused, too heavy |
 
-In bold: with the large program, `versions\vodka-pt-0.3.3-large.exe`. The others use `versions\vodka-pt-0.3.3.exe`. Recommended: quality up to 2560x1440, balanced at 3440x1440, performance at 3840x2160. The launcher only takes the large program when that picture was asked for.
+In bold: with the large program, `versions\vodka-pt-0.3.4-large.exe`. The others use `versions\vodka-pt-0.3.4.exe`. Recommended: quality up to 2560x1440, balanced at 3440x1440, performance at 3840x2160. The launcher only takes the large program when that picture was asked for.
 
 DLAA at 1440p and DLSS quality at 4K both render 3.7 million pixels, 2.25 times as many as quality at 1440p: far fewer FPS, and more video memory (about 530 MB for the path tracing itself, plus what the game and Ray Reconstruction need for the larger picture). They are for cards with 12 GB or more. On an RTX 3060 Ti with 8 GB, and 16 GB of RAM, both filled up: about 6 FPS, and one start out of two closed the game while it loaded. That was before the large program gave 627 MB back; it was not tried there again. On a 16 GB card, quality at 1440p is the picture to compare DLAA with first.
 
@@ -213,7 +213,16 @@ Version 29 started at 0.5 and 0.2. On test scenes, that sharpening alone added a
 
 Still worked out by the game: headlights and tail lights of vehicles (on purpose), part of the water's colour and the sun's glints on it, the lighting of smoke particles and hair, clouds.
 
-## What is new in 0.3.3
+## What is new in 0.3.4
+
+- **Walls at night** no longer drift slowly from one colour to another.
+- **Shade near lamps** gets the light it was missing, and the grain of plaster under grazing light is back.
+- **Moving around**: fewer dark squares on walls while the memory of the light starts anew (measured on a test scene).
+- **Curtains right under a strip light** are lit evenly, without square steps.
+- **Palms with a string of lights around them** are lit by the lamps beside them again.
+- As fast as 0.3.3.
+
+## What was new in 0.3.3
 
 - **First start**: the game no longer closes itself while the card prepares the path tracing's shaders. The loading screen takes longer that once, then the world freezes once for about 3 seconds instead of 16 and more (5 seconds, then 2 more, if the last session was at another time of day). That is normal, and the next starts do not have it.
 - **Faster in every profile, for the same picture**: 6 to 9 % more FPS in Normal and 10 % in Max, on an RTX 3060 Ti at 1440p DLSS Quality.
@@ -230,11 +239,11 @@ All versions: `pt/CHANGELOG.md` in the source code.
 
 ## What was tested, and what was not
 
-**Seen in the real game with this version or the builds that led to it**, on an RTX 3060 Ti (8 GB) at 1440p DLSS quality: a beach by day, a street in the rain, the same street at dusk and at night, a park with lamps, the sea and its foam by night, shop fronts and parked cars from close up, the F10 tab, and all four profiles. 12 to 15 FPS in the street at night (its 8 GB of video memory are full, which slows everything down). Flicker measured there with `normal`: the same as in the original game.
+**Seen in the real game with this version or the builds that led to it**, on an RTX 3060 Ti (8 GB) at 1440p DLSS quality: a beach by day, a street in the rain, the same street at dusk and at night, a park with lamps, the sea and its foam by night, shop fronts and parked cars from close up, a hotel suite by day and at night, neon hotels, a park, a motorbike ride, the F10 tab, and all four profiles. 12 to 15 FPS in the street at night (its 8 GB of video memory are full, which slows everything down). Flicker measured there with `normal`: the same as in the original game.
 
 **Outside the game, on the same card**: the light, the noise and the speed on test scenes, compared with the version before and with a reference picture, also at the size of DLAA; the project's automatic tests; this launcher.
 
-**Seen in game with earlier versions only**: interiors, DLAA at 1440p on an RTX 5080 (about 22 FPS), vehicle paint in reflections.
+**Seen in game with earlier versions only**: DLAA at 1440p on an RTX 5080 (about 22 FPS), vehicle paint in reflections.
 
 **Not seen in the real game yet**: the screens of 0.2.9 (tested on a made-up screen, on the card, through the real code), the wave light under piers of 0.2.8, DLSS Quality and Balanced at 4K, the smaller memory of the large program and the bound on Max in DLAA (all three tested outside the game, at the size of DLAA; in the game, DLAA was only seen with `normal`, before those changes).
 

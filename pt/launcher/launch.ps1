@@ -1,4 +1,4 @@
-# Starts the game through VODKA 0.9.2 with path tracing, version 0.3.3.
+# Starts the game through VODKA 0.9.2 with path tracing, version 0.3.4.
 # The easy way: double-click Play.cmd. It finds your VODKA by itself and asks for the rest.
 #   -Check               : checks everything and shows what would be done. Writes and starts nothing
 #   -Install             : prepares everything (settings backup, copy of your save, path tracing settings) without starting
@@ -28,7 +28,7 @@ trap{
 }
 $here=$PSScriptRoot
 $bin=Join-Path $here 'vodka-0.9.2'
-$tag='0.3.3'
+$tag='0.3.4'
 $look='0.2.8' # the version whose settings these are: they have not changed since
 $title='7952987A' # the folder name VODKA gives to the game
 $noLaunch=$Install -or $MySettings -or $PathTracingSettings
