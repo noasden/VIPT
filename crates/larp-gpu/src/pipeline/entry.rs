@@ -66,7 +66,9 @@ fn first_ones() -> &'static HashSet<String> {
         let Some(path) = path().filter(|_| crate::full_pt::enabled()) else { return HashSet::new() };
         let list = std::fs::read_to_string(path).ok();
         let keys = read(list.as_deref().unwrap_or(BUILT_IN), &owner());
-        tracing::info!(pipelines = keys.len(), "pipelines: made before the world, the driver's cache is new");
+        if !keys.is_empty() {
+            tracing::info!(pipelines = keys.len(), "pipelines: made before the world, the driver's cache is new");
+        }
         keys
     })
 }

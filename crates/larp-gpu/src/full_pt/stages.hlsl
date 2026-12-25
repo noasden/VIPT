@@ -3,7 +3,8 @@
 // aims, traces, colours and goes on took three times as long for the same rays.
 //  - aim: which ways every pixel looks, all of them in one row (OFF_RAYS);
 //  - shoot: what each of them meets, nothing else;
-//  - shade: its colour and glow, the light the cache has there;
+//  - shade: its colour and glow, the light the cache has there; of the materials
+//    that take long ("heavy") in a second program of its own, "shadeHeavy";
 //  - leafSun: the sun behind the leaves that were met;
 //  - goOn: the few ways that end on nothing known, the old way ("lead");
 //  - settle: what was found, with what was known, for each pixel.
@@ -25,9 +26,14 @@
 #define OFF_FIRST (OFF_FROM + TODO_MAX * 16u)
 #define OFF_LEAVES OFF_GLOW                    // the lists of "shade": written
 #define OFF_GOING (OFF_GLOW + PIXELS * 4u)     // over by "settle"
+// The rays that "shade" leaves to "shadeHeavy", from the end of the same place on. No
+// ray is in both lists but one through the holes of a heavy material: there is room.
+#define OFF_HEAVY (OFF_GLOW + PIXELS * 4u - 4u)
 #define CELL_SHARE 0.5
+#define PACK 256u                              // how many rays "shade" puts in order
 uint rowOf(uint3 group, uint lane) { return (group.y * 256u + group.x) * 64u + lane; }
 uint3 groupsFor(uint n) { uint g = (n + 63u) / 64u; return uint3(min(g, 256u), (g + 255u) / 256u, 1u); }
+uint3 packsFor(uint n) { uint g = (n + PACK - 1u) / PACK; return uint3(min(g, 256u), (g + 255u) / 256u, 1u); }
 uint inPart() { uint n = min(world.Load(OFF_RAYS), RAYS); return n > PART ? min(n - PART, PIXELS) : 0u; }
 void seedFor(uint2 ray, uint stage)
 {
@@ -76,15 +82,18 @@ uint2 packFound(float3 light, float far, float3 face) { return uint2(pack9(light
 void tally()
 {
     dump.Store3(0, groupsFor(inPart()));
+    dump.Store3(48, packsFor(inPart()));
     world.Store2(OFF_RAYS + 16u, 0u);
+    world.Store(OFF_RAYS + 32u, 0u);
 }
-// "leafSun" and "goOn".
+// "leafSun" and "goOn"; and before them "shadeHeavy", that adds to their lists.
 [RootSignature(RS)]
 [numthreads(1, 1, 1)]
 void tallyMore()
 {
     dump.Store3(16, groupsFor(world.Load(OFF_RAYS + 16u)));
     dump.Store3(32, groupsFor(world.Load(OFF_RAYS + 20u)));
+    dump.Store3(64, packsFor(world.Load(OFF_RAYS + 32u)));
 }
 
 // The row empty again, for the next to fill it.
@@ -402,6 +411,7 @@ void aim(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 group 
 // gives the light is not known yet.
 void paneNote(uint record)
 {
+#ifdef NOTES
     uint constants = recordWord(record, 96), at;
     if (!newRow(OFF_PANES, 256u, 8u, (recordWord(record, 0) ^ constants * 0x9e3779b1u) | 1u, at)) return;
     [loop] for (uint i = 0; i < 28u; i += 4u) world.Store4(at + 8u + i * 4u, recordWord4(record, i * 4u));
@@ -415,6 +425,7 @@ void paneNote(uint record)
         uint4 c = uint4(saturate(t.SampleLevel(wrapLinear, 0.5, 20.0)) * 255.0 + 0.5);
         world.Store(at + 248u + k * 4u, c.r | c.g << 8 | c.b << 16 | c.a << 24);
     }
+#endif
 }
 [RootSignature(RS)]
 [numthreads(64, 1, 1)]
@@ -459,35 +470,83 @@ uint listed(uint counter, bool mine)
     if (n && WaveIsFirstLane()) world.InterlockedAdd(counter, n, at);
     return WaveReadLaneFirst(at) + before;
 }
+// A pack of the row in the order of a key below 64, so that what is alike runs side
+// by side: each material finds its colour its own way, and a card that has to take
+// them all by turns is slow. "gsOrder" says which of the pack each lane takes; the
+// last key is for those that are not there.
+#define NOT_HERE 63u
+groupshared uint gsMany[64], gsStart[64], gsOrder[PACK];
+void inOrder(uint lane, uint key)
+{
+    uint unused, to;
+    if (lane < 64u) gsMany[lane] = 0u;
+    GroupMemoryBarrierWithGroupSync();
+    InterlockedAdd(gsMany[key], 1u, unused);
+    GroupMemoryBarrierWithGroupSync();
+    if (lane < 64u)
+    {
+        uint before = 0u;
+        [loop] for (uint k = 0u; k < lane; k++) before += gsMany[k];
+        gsStart[lane] = before;
+    }
+    GroupMemoryBarrierWithGroupSync();
+    InterlockedAdd(gsStart[key], 1u, to);
+    gsOrder[to] = lane | (key == NOT_HERE ? 0x80000000u : 0u);
+    GroupMemoryBarrierWithGroupSync();
+}
 [RootSignature(RS)]
-[numthreads(64, 1, 1)]
+[numthreads(PACK, 1, 1)]
+#ifdef HEAVY
+void shadeHeavy(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
+#else
 void shade(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
+#endif
 {
     header();
-    uint i = rowOf(group, lane), side = gTick & 1u;
-    bool here = i < inPart(), leaf = false, goes = false, missed = false;
+    uint first = (group.y * 256u + group.x) * PACK, i = first + lane, side = gTick & 1u, key = NOT_HERE;
+    // By material; those that met nothing come after them all.
+#ifdef HEAVY
+    uint many = world.Load(OFF_RAYS + 32u);
+    if (i < many) key = (recordWord((world.Load(pathAt(world.Load(OFF_HEAVY - i * 4u), side) + 8u) & 0xffffffu) * 116u, 0) >> 22) % 62u;
+#else
+    bool later = false;
+    if (i < inPart() && !(world.Load(rayAt(PART + i)) & KNOWN))
+    {
+        uint4 met = world.Load4(pathAt(i, side));
+        uint head = met.x ? recordWord((met.z & 0xffffffu) * 116u, 0) : 0u;
+        later = met.x && heavy(head);
+        key = later ? NOT_HERE : met.x ? (head >> 22) % 62u : 62u;
+    }
+    uint c = listed(OFF_RAYS + 32u, later);
+    if (later) world.Store(OFF_HEAVY - c * 4u, i);
+#endif
+    inOrder(lane, key);
+    i = first + (gsOrder[lane] & 0xffffu);
+    bool here = !(gsOrder[lane] >> 31), leaf = false, goes = false, missed = false;
+#ifdef HEAVY
+    if (here) i = world.Load(OFF_HEAVY - i * 4u);
+#endif
     if (here)
     {
         uint2 ray = world.Load2(rayAt(PART + i));
-        if (!(ray.x & KNOWN))
+        Start s = startOfRay(ray);
+        Hit h = loadHit(i, s, true);
+        seedFor(ray, 0x5ade0000u);
+        float3 light = 0.0, through = 1.0, behind = 0.0, face = -s.way;
+        float far = 10000.0;
+        gCoarse = (ray.x & OF_CELL) != 0u;
+#ifndef HEAVY
+        if (!h.kind && h.prim) far = 5000.0;
+        else if (!h.kind) { light = s.spread < 0.1 ? skyFine(s.way) : skyLight(s.way); missed = true; }
+        else
+#endif
         {
-            Start s = startOfRay(ray);
-            Hit h = loadHit(i, s, true);
-            seedFor(ray, 0x5ade0000u);
-            float3 light = 0.0, through = 1.0, behind = 0.0, face = -s.way;
-            float far = 10000.0;
-            gCoarse = (ray.x & OF_CELL) != 0u;
-            if (!h.kind && h.prim) far = 5000.0;
-            else if (!h.kind) { light = s.spread < 0.1 ? skyFine(s.way) : skyLight(s.way); missed = true; }
-            else
-            {
-                goes = !meet(h, s.way, 0u, s.spread, through, light, behind);
-                leaf = any(behind > 0.0);
-                far = h.t; face = h.normal;
-                if (leaf || goes) world.Store2(heldAt(i, side), uint2(pack9(behind * gCam.exposure), pack9(through)));
-            }
-            world.Store2(foundAt(PART + i), packFound(light, far, face));
+            goes = !meet(h, s.way, 0u, s.spread, through, light, behind);
+            leaf = any(behind > 0.0);
+            far = h.t; face = h.normal;
+            if (leaf || goes) world.Store2(heldAt(i, side), uint2(pack9(behind * gCam.exposure), pack9(through)));
         }
+        world.Store2(foundAt(PART + i), packFound(light, far, face));
     }
     uint a = listed(OFF_RAYS + 16u, leaf), b = listed(OFF_RAYS + 20u, goes), sky = WaveActiveCountBits(missed), unused;
     if (leaf) world.Store(OFF_LEAVES + a * 4u, i);

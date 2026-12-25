@@ -585,6 +585,7 @@ struct Steps {
     aim: ID3D12PipelineState,
     shoot: ID3D12PipelineState,
     shade: ID3D12PipelineState,
+    shade_heavy: ID3D12PipelineState,
     leaf_sun: ID3D12PipelineState,
     go_on: ID3D12PipelineState,
     settle: ID3D12PipelineState,
@@ -593,7 +594,7 @@ struct Steps {
     mix: ID3D12PipelineState,
     even_find: ID3D12PipelineState,
     even: ID3D12PipelineState,
-    /// Three counts of groups, 16 bytes apart.
+    /// Five counts of groups, 16 bytes apart.
     orders: ID3D12Resource,
     indirect: ID3D12CommandSignature,
 }
@@ -614,6 +615,7 @@ impl Steps {
             aim: compute(root, &code("aim", include_bytes!("full_pt/aim.dxil")))?,
             shoot: compute(root, &code("shoot", include_bytes!("full_pt/shoot.dxil")))?,
             shade: compute(root, &code("shade", include_bytes!("full_pt/shade.dxil")))?,
+            shade_heavy: compute(root, &code("shadeHeavy", include_bytes!("full_pt/shadeHeavy.dxil")))?,
             leaf_sun: compute(root, &code("leafSun", include_bytes!("full_pt/leafSun.dxil")))?,
             go_on: compute(root, &code("goOn", include_bytes!("full_pt/goOn.dxil")))?,
             settle: compute(root, &code("settle", include_bytes!("full_pt/settle.dxil")))?,
@@ -632,7 +634,7 @@ impl Steps {
     /// `list` is open with our root signature and its arguments set.
     unsafe fn rays(&self, l: &ID3D12GraphicsCommandList, mark: &dyn Fn(&'static str), names: [&'static str; 4]) {
         // SAFETY: the caller's; the buffer of counts is ours alone, written by
-        // the two tallies and read by the card's own front end after them.
+        // the tallies and read by the card's own front end after them.
         unsafe {
             let turn = |from, to| turn(l, &self.orders, from, to);
             let count = |state: &ID3D12PipelineState| {
@@ -651,7 +653,10 @@ impl Steps {
             count(&self.tally);
             counted(&self.shoot, 0);
             mark(names[1]);
-            counted(&self.shade, 0);
+            counted(&self.shade, 48);
+            turn(D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+            count(&self.tally_more);
+            counted(&self.shade_heavy, 64);
             turn(D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
             mark(names[2]);
             count(&self.tally_more);

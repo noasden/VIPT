@@ -447,6 +447,9 @@ float3 albedo(Hit h, float footprint, out uint what)
 // What a surface gives off by itself, before the exposure.
 float3 glow(Hit h, float3 d, float footprint)
 {
+#ifdef LIGHT_ONES
+    return 0.0; // left to "shadeHeavy"
+#else
     if (!gKnown || (mode & 8u) == 0u) return 0.0;
     uint4 head = recordWord4(h.record, 0);
     gVb = viewOf(recordWord(h.record, 16)); gVs = shiftOf(gVb);
@@ -456,6 +459,7 @@ float3 glow(Hit h, float3 d, float footprint)
     gW3 = float3(1.0 - h.bary.x - h.bary.y, h.bary);
     gArea = h.worldArea; gFoot = footprint; gShaped = h.shaped;
     return titleGlow(uint(row), h.record, h.instance, saturate(-dot(d, h.normal)));
+#endif
 }
 
 // ------------------------------------------------------------- title lights

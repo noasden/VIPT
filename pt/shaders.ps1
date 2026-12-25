@@ -1,6 +1,7 @@
 # Compiles the path tracing's shaders, several at a time, next to their sources.
 #   -Only paths,look   only those.   -Big   more than 2.1 million pixels per frame (DLAA at 1440p, DLSS Quality at 4K).
-param([string]$Dxc='',[switch]$Big,[string[]]$Only=@(),[int]$Threads=8)
+#   -Notes   writes the vehicles and panes that rays met in the log (slower).
+param([string]$Dxc='',[switch]$Big,[switch]$Notes,[string[]]$Only=@(),[int]$Threads=8)
 $ErrorActionPreference='Stop'
 $full="$(Split-Path $PSScriptRoot)\crates\larp-gpu\src\full_pt"
 if(!$Dxc){$Dxc=Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\dxc.exe" -ErrorAction SilentlyContinue | Sort-Object FullName | Select-Object -Last 1 -ExpandProperty FullName}
@@ -17,7 +18,8 @@ stages cellsSettle cellsSettle
 stages hints hints
 stages aim aim
 stages shoot shoot
-stages shade shade
+stages shade shade -DLIGHT_ONES
+stages shadeHeavy shadeHeavy -DHEAVY
 stages leafSun leafSun
 stages goOn goOn -DGOING
 stages settle settle
@@ -91,7 +93,7 @@ function Close-Job($r){
 }
 foreach($j in $jobs){
   while(@($run | Where-Object {!$_.p.HasExited}).Count -ge $Threads){Start-Sleep -Milliseconds 40}
-  $o=@($j | Select-Object -Skip 3); if($Big){$o+='-DBIG'}
+  $o=@($j | Select-Object -Skip 3); if($Big){$o+='-DBIG'}; if($Notes){$o+='-DNOTES'}
   $a="-T cs_6_6 -E $($j[1]) -O3 -Ges -WX -HV 2021 $($o -join ' ') -Fo `"$full\$($j[2]).dxil`" `"$full\$($j[0]).hlsl`""
   $p=Start-Process $Dxc $a -NoNewWindow -PassThru -RedirectStandardError "$logs\$($j[2]).txt" -RedirectStandardOutput "$logs\$($j[2]).out"
   $null=$p.Handle # without it the exit code is lost

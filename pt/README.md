@@ -8,7 +8,7 @@ It is off unless the program is started with `VODKA_PT_FULL=1`. The launcher doe
 
 1. **Inputs.** `gather`, `sun`, `night`, `scene`, `materials` and `lamps` run on the root signatures of the title's own passes. They note where its camera, depth, normals, material records, lights, sky and clouds are, in one private buffer (`u247, space1`, "`world`" in the code). `matter` reads what each surface is made of.
 2. **Light cache.** `cellsAim`, `cellsFind` and `cellsSettle` keep the light of the scenery in cells of space, so that a path can end early.
-3. **Paths.** `aim`, `shoot`, `shade`, `leafSun`, `goOn` and `settle` follow each path in small programs, one after the other. Paths are guided by where light was found before (`hints.hlsli`).
+3. **Paths.** `aim`, `shoot`, `shade`, `shadeHeavy`, `leafSun`, `goOn` and `settle` follow each path in small programs, one after the other. Paths are guided by where light was found before (`hints.hlsli`).
 4. **Lamps and shared paths.** `choose` picks lamps, and paths found by neighbours (ReSTIR). `look` checks with a ray that they are seen. `mix` adds them up. `evenFind` and `even` calm what is left.
 5. **Glass and water.** `pane.hlsl` and `glass.hlsl`: windows, sea, rivers, pools.
 6. **Back into the title.** `instead.hlsl` puts the light, the mirrors, the haze and the light of the waves in the places its final shading reads. What it would have computed there is skipped.
@@ -52,7 +52,7 @@ A program of the title is known by the hash of its code: the constants at the to
 8. `evenFind`, `even`: the light of 8 x 8 squares, over up to 14 frames.
 9. `skin`: the light on people that came from around, evened over a few centimetres.
 
-*Rays* stands for the same four programs both times: `shoot` (what a ray meets, nothing else), `shade` (its colour, its glow, the light the cache knows there), `leafSun` (the sun through leaves), `goOn` (the few paths that ended on nothing known, bounce by bounce). `tally` counts between them, and each runs with `ExecuteIndirect` for just as many rays as there are.
+*Rays* stands for the same five programs both times: `shoot` (what a ray meets, nothing else), `shade` (its colour, the light the cache knows there), `shadeHeavy` (the same for the materials that take long: vehicles, people, painted walls, layers, what glows), `leafSun` (the sun through leaves), `goOn` (the few paths that ended on nothing known, bounce by bounce). `tally` counts between them, and each runs with `ExecuteIndirect` for just as many rays as there are. `shade` and `shadeHeavy` take 256 rays at a time and put them in order by material first: the card runs 32 side by side, and those that do the same thing take the time of one.
 
 ## The buffer
 
