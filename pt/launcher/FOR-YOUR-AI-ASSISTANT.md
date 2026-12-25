@@ -36,6 +36,7 @@ The person can also do everything alone by double-clicking `Play.cmd`: the same 
 
 - `vodka.exe` is not signed: Windows may show a warning. That is the person's decision. Do not work around the antivirus.
 - On the title screen, the game waits for the person to press F. It is not frozen.
+- The first start of a new version loads longer than the others. Let it finish.
 
 ## The files of NVIDIA, Microsoft and SDL
 
@@ -80,7 +81,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\launch.ps1 -PathTracingSet
 
 In game, F1 and F10 (Path tracing) offer the same choice for the next start: **Optimised** or **Your own**. Each set is kept apart, with what is changed in it, so going from one to the other loses nothing. The menus call `launch.ps1 -Settings mine` or `-Settings pathtracing`. `-PathTracingSettings` is different: it writes the tested values again.
 
-**Optimised** is the one to play with. **Your own** is there to compare: path tracing goes over the light settings either way, so high values cost without showing. One exception: with "Soft shadows" above Low, less sun gets through trees. Measured on an RTX 3060 Ti (8 GB), DLSS Quality at 1440p, path tracing on:
+**Optimised** is the one to play with. **Your own** is there to compare: path tracing goes over the light settings either way, so high values cost without showing. One exception: with "Soft shadows" above Low, less sun gets through trees. Measured on an RTX 3060 Ti (8 GB), DLSS Quality at 1440p, path tracing on. The path tracing itself has become 4 to 5 ms faster since; the differences between the rows are what counts:
 
 | Light settings | Time of the card a frame |
 |---|---|
@@ -214,6 +215,8 @@ Still worked out by the game: headlights and tail lights of vehicles (on purpose
 
 ## What is new in 0.3.3
 
+- **First start**: the game no longer closes itself while the card prepares the path tracing's shaders. The loading screen takes longer that once, then the world freezes for 2 to 3 seconds instead of 16 and more. That is normal, and the next starts do not have it.
+- **Faster in every profile, for the same picture**: 6 to 9 % more FPS in Normal and 10 % in Max, on an RTX 3060 Ti at 1440p DLSS Quality.
 - **Night**: the coloured spots that came and went whenever a car passed are gone, and what windows and water mirror keeps its colours when the game is started at night.
 - **High and Max** trace the paths they promise, and Max is 12 to 13 % faster in DLAA than it would be without a bound.
 - **DLSS Quality and Balanced at 4K**, for cards with 12 GB or more, and 627 MB less video memory in DLAA.

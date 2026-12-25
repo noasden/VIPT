@@ -1138,19 +1138,18 @@ fn gather(
         FOG.store(false, Relaxed);
         return false;
     }
-    let (begin, every): (&'static [u8], &'static [u8]) = if second {
-        (include_bytes!("full_pt/beginB.dxil"), include_bytes!("full_pt/gbufferFullB.dxil"))
+    let (name, every): (&str, &'static [u8]) = if second {
+        ("gbufferFullB", include_bytes!("full_pt/gbufferFullB.dxil"))
     } else {
-        (include_bytes!("full_pt/beginA.dxil"), include_bytes!("full_pt/gbufferFullA.dxil"))
+        ("gbufferFullA", include_bytes!("full_pt/gbufferFullA.dxil"))
     };
-    let names = if second { ["beginB", "gbufferFullB"] } else { ["beginA", "gbufferFullA"] };
-    if !run(&[(names[1], every, [FULL.0, FULL.1, 1])]) {
+    if !run(&[(name, every, [FULL.0, FULL.1, 1])]) {
         return false;
     }
     if whole & 2 != 0 && !run(&[("lampsSame", include_bytes!("full_pt/lampsSame.dxil"), [4, 1, 1])]) {
         return false;
     }
-    if !run(&[(names[0], begin, [1, 1, 1])]) {
+    if !run(&[("begin", include_bytes!("full_pt/begin.dxil"), [1, 1, 1])]) {
         return false;
     }
     if whole & 4 != 0 {

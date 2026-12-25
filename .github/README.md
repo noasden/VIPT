@@ -15,7 +15,7 @@ Path traced lighting for the console version of the game, on PC. An unofficial v
 - Windows 10 or 11, and the game running with VODKA 0.9.2 or 0.9.1.
 - About 1 GB of free space.
 
-**Performance.** On an RTX 3060 Ti at 1440p DLSS Quality it ran at 11 to 18 FPS depending on the place, where the original holds 30. On an RTX 5080 at 1440p DLAA, about 22 FPS, with an earlier version. Lighter profiles and DLSS modes help. AMD and Intel cards cannot run it: it depends on Ray Reconstruction.
+**Performance.** On an RTX 3060 Ti at 1440p DLSS Quality, 0.3.3 runs at 16 to 17 FPS in a busy street with the Normal profile, by day, in the rain and at night, and at 14 with Max. Some places are heavier. The original holds 30 there. On an RTX 5080 at 1440p DLAA, about 22 FPS, with an earlier version. Lighter profiles and DLSS modes help. AMD and Intel cards cannot run it: it depends on Ray Reconstruction.
 
 ## Install
 
@@ -67,11 +67,11 @@ Still the game's own: vehicle lights, smoke, hair, clouds, the haze (with some o
 - Distant facades are slightly softer than in the original.
 - Tinted glass can be slightly off in colour.
 - At night, water does not mirror the lit windows of distant towers.
-- Vehicles seen in reflections lack dirt and some decals.
+- In reflections, vehicles lack dirt and some decals, and road signs lack their letters.
 
 **Performance and compatibility**
 
-- High GPU cost on every card. With 8 GB of video memory, the first load can freeze for up to 30 seconds.
+- High GPU cost on every card. On the first start of a new version the loading screen takes longer, and the game freezes for 2 to 3 seconds on arriving in the world.
 - DLAA, and DLSS Quality or Balanced at 4K, are for cards with 12 GB or more. With 8 GB, and 16 GB of RAM, the game can close while it loads.
 - Ray Reconstruction: rare failures reported, not reproduced yet.
 - Frame generation and mods are untested. The launcher turns them off.
@@ -111,7 +111,7 @@ if crate::full_pt::after(list, p) { self.host_compute_lost(); }
 |---|---|---|
 | 1. Collect | `gather` `sun` `night` `scene` `lamps` `materials` `matter` | Note the camera, depth, normals, up to 256 lamps, the sun, sky and clouds, and where the material records are |
 | 2. Light cache | `hints` `cellsFind` `cellsAim` `cellsSettle` | Renew the memory of the light: 524,288 cells of space, from 12.5 cm near the camera to larger ones far away. In the Normal profile, 49,000 of them get new light each frame |
-| 3. Trace | `aim` `shoot` `shade` `leafSun` `goOn` `settle` | Follow the paths. A path ends early on a cell whose light is known |
+| 3. Trace | `aim` `shoot` `shade` `shadeHeavy` `leafSun` `goOn` `settle` | Follow the paths. A path ends early on a cell whose light is known |
 | 4. Choose | `choose` `look` `mix` | Pick a lamp, and one path among those of the pixel, of the frames before and of its neighbours, check with a ray that nothing stands before them, add them up |
 | 5. Stabilise | `evenFind` `even` | Even out what flickers from one 8 x 8 square to the next |
 | 6. Glass and water | `glass*` `water*` | A ray for each pixel of glass or water; the sun's shadows in the water and what lies under it |
@@ -121,6 +121,7 @@ if crate::full_pt::after(list, p) { self.host_compute_lost(); }
 ### How it stays fast enough
 
 - **Small programs instead of one large one.** Tracing, colours and light are separate programs that hand their results on in memory. One long program took three times as long for the same rays.
+- **Equal materials side by side.** A card runs 32 rays at a time, and all wait for the slowest. 256 rays are put in order by material before their colours are looked up, and long materials (cars, people, painted walls) have a program of their own. That took a fifth off the time of the whole path tracing.
 - **Inline ray queries** (`RayQuery`, shader model 6.6) over the acceleration structures VODKA already keeps for the game. Nothing is built twice.
 - **Paths are shared** between neighbours and frames (ReSTIR GI). What a neighbour found counts by how likely this pixel was to find it, and one ray checks it.
 - **Rays are guided.** 16,384 small tables learn from which of 64 directions light comes to a place. Seven rays in ten follow them, and each is weighed by its chance, so the light stays the same with less noise.
@@ -147,19 +148,20 @@ A ray that lands somewhere has to know what is there. `rules.hlsli` says for eac
 
 | Path | Lines | What |
 |---|---|---|
-| [`crates/larp-gpu/src/full_pt.rs`](../crates/larp-gpu/src/full_pt.rs) | 1,650 | The hooks, the buffer, the order of the programs, the settings |
-| [`full_pt/trace.hlsl`](../crates/larp-gpu/src/full_pt/trace.hlsl) | 1,230 | Rays, sun, sky, lamps |
+| [`crates/larp-gpu/src/full_pt.rs`](../crates/larp-gpu/src/full_pt.rs) | 1,690 | The hooks, the buffer, the order of the programs, the settings |
+| [`full_pt/trace.hlsl`](../crates/larp-gpu/src/full_pt/trace.hlsl) | 1,270 | Rays, sun, sky, lamps |
 | [`full_pt/path.hlsl`](../crates/larp-gpu/src/full_pt/path.hlsl) | 1,090 | What a path does where it lands, how light is weighed, haze |
-| [`full_pt/stages.hlsl`](../crates/larp-gpu/src/full_pt/stages.hlsl) | 1,440 | The steps 2 to 5 above |
+| [`full_pt/stages.hlsl`](../crates/larp-gpu/src/full_pt/stages.hlsl) | 1,530 | The steps 2 to 5 above |
 | [`full_pt/cache.hlsli`](../crates/larp-gpu/src/full_pt/cache.hlsli), [`hints.hlsli`](../crates/larp-gpu/src/full_pt/hints.hlsli) | 250 | The memory of the light, the guided rays |
-| [`full_pt/colour.hlsli`](../crates/larp-gpu/src/full_pt/colour.hlsli), [`rules.hlsli`](../crates/larp-gpu/src/full_pt/rules.hlsli), [`matter.hlsl`](../crates/larp-gpu/src/full_pt/matter.hlsl) | 750 | Materials |
+| [`full_pt/colour.hlsli`](../crates/larp-gpu/src/full_pt/colour.hlsli), [`rules.hlsli`](../crates/larp-gpu/src/full_pt/rules.hlsli), [`matter.hlsl`](../crates/larp-gpu/src/full_pt/matter.hlsl) | 790 | Materials |
 | [`full_pt/glass.hlsl`](../crates/larp-gpu/src/full_pt/glass.hlsl), [`pane.hlsl`](../crates/larp-gpu/src/full_pt/pane.hlsl) | 590 | Glass and water |
 | [`full_pt/instead.hlsl`](../crates/larp-gpu/src/full_pt/instead.hlsl) | 480 | Giving the light back to the game |
 | [`full_pt/shared.hlsli`](../crates/larp-gpu/src/full_pt/shared.hlsli) | 310 | What lies where in the buffer |
-| [`larp-overlay/src/pathtracing.rs`](../crates/larp-overlay/src/pathtracing.rs), [`larp-hle/src/settings/menu/pathtracing.rs`](../crates/larp-hle/src/settings/menu/pathtracing.rs) | 720 | The menus: how F1 looks, what F1 and the F10 tab do |
-| [`pt/`](../pt) | 980 | Build, checks, package, launcher and its tests |
+| [`larp-overlay/src/pathtracing.rs`](../crates/larp-overlay/src/pathtracing.rs), [`larp-hle/src/settings/menu/pathtracing.rs`](../crates/larp-hle/src/settings/menu/pathtracing.rs), [`tracing_tab.rs`](../crates/larp-hle/src/settings/menu/tracing_tab.rs) | 1,070 | The menus: how F1 looks, what F1 and the F10 tab do |
+| [`larp-gpu/src/pipeline/entry.rs`](../crates/larp-gpu/src/pipeline/entry.rs) | 140 | The first shaders of a new version, made on the loading screen |
+| [`pt/`](../pt) | 1,120 | Build, checks, package, launcher and its tests |
 
-The rest of VODKA is as its authors wrote it, but for some 430 lines in 16 files, most of them in `rr/convert.rs`. Everything that was changed or added: `git diff base-0.9.2`.
+The rest of VODKA is as its authors wrote it, but for some 500 lines in 21 files, most of them in `rr/convert.rs`. Everything that was changed or added: `git diff base-0.9.2`.
 
 [`pt/README.md`](../pt/README.md) goes further: every hook with its hash, the layout of the buffer, how to add a program, build, test, package, and move to a new VODKA. What changed in each version is in [`pt/CHANGELOG.md`](../pt/CHANGELOG.md).
 

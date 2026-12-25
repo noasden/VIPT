@@ -71,7 +71,9 @@ IF SOMETHING IS WRONG
   longer DLSS, or a larger picture was chosen in F10 instead of F1.
 - Grainy picture: F10, Graphics, "Sharpness" off (at once), or
   "Texture sharpness" on soft (next start).
-- The first start is very long: your compiled shaders were not found.
+- The first start of a new version loads longer, then freezes for 2 to 3
+  seconds: that is normal, your card prepares its shaders. Only once.
+- Every start is very long: your compiled shaders were not found.
   Play.cmd offers to choose VODKA's cache folder.
 - It closes by itself: the last lines of the log are shown in the window.
   Check that your normal VODKA still starts.

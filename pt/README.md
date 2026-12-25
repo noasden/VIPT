@@ -87,6 +87,7 @@ One buffer holds everything: 435 MB in the standard build, 966 MB in the large b
 | `crates/larp-hle/src/settings/menu/pathtracing.rs`, `crates/larp-overlay/src/pathtracing.rs` | The F1 menu: what it does, and how it is drawn |
 | `crates/larp-hle/src/settings/menu/tracing_tab.rs` | The Path tracing tab of F10. The list of VODKA's settings it takes over is `TAKEN`, in `full_pt/menu.rs` |
 | `crates/larp-gpu/src/rr/convert.rs` | VODKA's guides for Ray Reconstruction, with ours: varnish, sheen, relief, foam, how far mirrored things are |
+| `crates/larp-gpu/src/pipeline/entry.rs`, `entry.txt` | The first shaders of a new version, made on the loading screen so that the world does not freeze on them, and the list it starts from |
 | `pt/launcher/` | What players start |
 
 The rest of the changes to VODKA's own files are a few lines each. To see them all: `git diff base-0.9.2 -- crates ':!crates/larp-gpu/src/full_pt*'`.

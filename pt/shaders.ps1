@@ -36,8 +36,7 @@ trace grid grid
 trace notes notes
 trace sunTrace sunTrace
 trace sunCompose sunCompose
-gather begin beginA
-gather begin beginB -DGATHER_B
+gather begin begin
 gather gbufferFull gbufferFullA
 gather gbufferFull gbufferFullB -DGATHER_B
 gather paint paintA -DPAINT
