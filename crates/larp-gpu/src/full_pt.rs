@@ -1160,6 +1160,7 @@ fn gather(
     FOG.store(haze, Relaxed);
     if frame == 0 {
         tracing::info!(second, "PT full: first frame");
+        crate::pipeline::entry::world();
     }
     let shot = notes(frame, host);
     let words = words(&c, whole, cut, near);
