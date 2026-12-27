@@ -120,7 +120,7 @@ if crate::full_pt::after(list, p) { self.host_compute_lost(); }
 
 ### How it stays fast enough
 
-- **Small programs instead of one large one.** Tracing, colours and light are separate programs that hand their results on in memory. One long program took three times as long for the same rays.
+- **Small compute shaders instead of one large one.** Tracing, colours and light are separate programs that hand their results on in memory. One long program took three times as long for the same rays.
 - **Equal materials side by side.** A card runs 32 rays at a time, and all wait for the slowest. 256 rays are put in order by material before their colours are looked up, and long materials (cars, people, painted walls) have a program of their own. That took a fifth off the time of the whole path tracing.
 - **Inline ray queries** (`RayQuery`, shader model 6.6) over the acceleration structures VODKA already keeps for the game. Nothing is built twice.
 - **Paths are shared** between neighbours and frames (ReSTIR GI). What a neighbour found counts by how likely this pixel was to find it, and one ray checks it.
@@ -185,4 +185,4 @@ Released under the [GPL-3.0](../LICENSE), like VODKA. Other names and trademarks
 
 ### AI disclosure
 
-The path tracing, its launcher and these pages were written by Claude Opus 5.6 (Anthropic) through Claude Code. The owner of this repository directed the work and tested it in game.
+The path tracing, its launcher and (most of) these pages were written by Claude Opus 5.6 (Anthropic) through Claude Code. The owner of this repository directed the work and tested it in game.
