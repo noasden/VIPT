@@ -1,0 +1,62 @@
+name: Problem with VIPT
+description: It does not start, looks wrong, flickers or is too slow.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Does it also happen with **F4 off**? If so, take VIPT out with `Remove VIPT.cmd`, restart and look again: then it is not the mod.
+
+        `mods\VIPT\log.txt` in the build's folder helps a lot. It can contain folder names of your PC: read it before you post it. Never post files of the game, nor your save.
+  - type: input
+    id: version
+    attributes:
+      label: Version of VIPT
+      placeholder: 0.4.0
+    validations:
+      required: true
+  - type: dropdown
+    id: build
+    attributes:
+      label: Build
+      options:
+        - VODKA
+        - vodka-continued
+        - Tequila (Classic)
+        - larp-more-better
+        - Another one
+    validations:
+      required: true
+  - type: input
+    id: buildversion
+    attributes:
+      label: Version of the build
+      placeholder: 0.9.2
+    validations:
+      required: true
+  - type: input
+    id: card
+    attributes:
+      label: Graphics card, video memory and driver
+      placeholder: RTX 3060 Ti, 8 GB, 621.01
+    validations:
+      required: true
+  - type: input
+    id: picture
+    attributes:
+      label: Resolution, DLSS mode, VIPT profile, frame generation
+      placeholder: 2560x1440, DLSS Quality, Normal, off
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and where in the game
+      description: Place, time of day and weather. A picture with F4 on and one with F4 off, from the same spot, are the best help.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Last lines of mods\VIPT\log.txt
+      render: text

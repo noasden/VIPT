@@ -1,0 +1,18 @@
+[package]
+name = "vipt-early"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+description = "Loads VIPT before the host opens the graphics card, for hosts that load their mods later."
+
+[lib]
+name = "winmm"
+crate-type = ["cdylib"]
+
+[dependencies]
+windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_System_LibraryLoader", "Win32_System_Environment"] }
+
+[profile.release]
+panic = "abort"
+
+[workspace]

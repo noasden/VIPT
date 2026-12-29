@@ -1,0 +1,251 @@
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn groups_cover_the_picture_and_no_more() {
+        for (size, groups) in [([1712, 960], (214, 120)), ([1488, 832], (186, 104)), ([1280, 720], (160, 90)), ([1707, 961], (214, 121)), ([8, 8], (1, 1))] {
+            assert_eq!(cover(size), groups);
+            assert!(groups.0 * 8 >= size[0] && groups.1 * 8 >= size[1]);
+        }
+        // Not known, nonsense, or larger than there is room for: as before.
+        for size in [[0, 0], [1712, 0], [7, 960], [FULL.0 * 8 + 1, 960], [1712, FULL.1 * 8 + 1]] {
+            assert_eq!(cover(size), FULL);
+        }
+    }
+
+    /// A wall in front of the camera under an even sky, nothing else in the
+    /// world: every pass of a frame runs on the card, in order, and the wall is
+    /// lit. With `LARP_D3D12_DEBUG=1` the debug layer watches.
+    #[test]
+    #[ignore = "run alone on a hardware adapter with ray tracing"]
+    fn a_frame_on_the_card() {
+        const W: u32 = 256;
+        const H: u32 = 128;
+        const FG: usize = 65536;
+        const LIGHT: u64 = FG as u64 + PIXELS * 16;
+        const TICK: u32 = 2;
+        let host = crate::host::host().expect("D3D12 host");
+        let device = &host.device;
+        let messages = device.cast::<ID3D12InfoQueue>().ok();
+        let own: &Own = Box::leak(Box::new(make_own().expect("every pipeline")));
+        let world = host.uav_buffer(Pool::RayTracing, WORLD).unwrap();
+        let [empty, nothing] = [0; 2].map(|_| host.uav_buffer(Pool::RayTracing, 1 << 16).unwrap());
+        let buffer = |size: u64, heap, flags, state| {
+            let heap = D3D12_HEAP_PROPERTIES { Type: heap, ..Default::default() };
+            let desc = D3D12_RESOURCE_DESC {
+                Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
+                Width: size,
+                Height: 1,
+                DepthOrArraySize: 1,
+                MipLevels: 1,
+                SampleDesc: windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
+                Flags: flags,
+                ..Default::default()
+            };
+            let mut made: Option<ID3D12Resource> = None;
+            // SAFETY: plain creation.
+            unsafe { device.CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, state, None, &mut made) }.unwrap();
+            made.unwrap()
+        };
+        // What the title's passes would have left.
+        let size = FG + (W * H * 16) as usize;
+        let up = buffer(size as u64, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_GENERIC_READ);
+        let light = u64::from(W * H) * 8;
+        let back = buffer(light, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST);
+        let f = f32::to_bits;
+        let mut words32 = vec![0u32; size / 4];
+        let mut put = |at: usize, v: &[u32]| words32[at / 4..at / 4 + v.len()].copy_from_slice(v);
+        put(0, &[TICK, 0x5054_3237, W / 2, H / 2, W, H]);
+        put(28, &[f(1.0), 3, 0, TICK, 0, 0, 0, f(1.0), 0, 0, 0, 0, 0, 0, 0, 0, TICK, TICK]);
+        for old in 0..2 {
+            put(128 + old * 96, &[f(1.0), 0, 0, f(1.0), 0, 0, f(0.5), 0, 0, f(1.0), 0, 0, 0, 0, 0, 0]);
+        }
+        const HALF: u32 = 0x3800;
+        (0..32 * 32).for_each(|i| put(1024 + i * 8, &[HALF | HALF << 16, HALF]));
+        // (0, -1, 0): towards the camera.
+        (0..(W * H) as usize).for_each(|i| put(FG + i * 16, &[f(5.0), 32768, 100, 0x0080_0080]));
+        // SAFETY: a mapped upload buffer of `size` bytes, and plain creations.
+        let (queue, pool, list, fence, heap, stages) = unsafe {
+            let mut at = std::ptr::null_mut();
+            up.Map(0, None, Some(&mut at)).unwrap();
+            std::ptr::copy_nonoverlapping(words32.as_ptr(), at.cast::<u32>(), words32.len());
+            let queue: ID3D12CommandQueue = device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC::default()).unwrap();
+            let pool: ID3D12CommandAllocator = device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT).unwrap();
+            let list: ID3D12GraphicsCommandList4 = device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &pool, None).unwrap();
+            let fence: ID3D12Fence = device.CreateFence(0, D3D12_FENCE_FLAG_NONE).unwrap();
+            let heap: ID3D12DescriptorHeap = device
+                .CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC {
+                    Type: D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
+                    NumDescriptors: 64,
+                    Flags: D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
+                    NodeMask: 0,
+                })
+                .unwrap();
+            let stages = std::cell::RefCell::new(Vec::new());
+            (queue, pool, list, fence, heap, stages)
+        };
+        if let Some(m) = &messages {
+            // SAFETY: the queue of messages lives as long as the host.
+            unsafe { m.ClearStoredMessages() };
+        }
+        // A pane two metres away over the left half, facing the camera, and the
+        // even sky as mirrors see it.
+        const GLASS: u64 = WORLD - WATERS_SIZE - RISES_SIZE - 4096 - 8192 - PIXELS / 8 - PIXELS * 36 - 256;
+        const PANE: u64 = GLASS + 256 + PIXELS * 4;
+        const FOUND: u64 = GLASS + 256 + PIXELS * 20 + PIXELS * 8;
+        // And level water two metres ahead over the lower half, a ray for every other pixel.
+        const SEA: u64 = WORLD - WATERS_SIZE;
+        const WET: u64 = SEA + 256 + PIXELS * 8;
+        const FINE: u64 = 65536 + PIXELS * 40 + PIXELS / 16 + 4096 + 256 * 256 * 8;
+        const FINE_SIZE: usize = 256 * 256 * 8;
+        let layer_size = (W * H * 8) as usize;
+        let sea = (layer_size + FINE_SIZE + 256) as u64;
+        let more = buffer(sea + layer_size as u64, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_GENERIC_READ);
+        let mirror = buffer(light, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST);
+        let sea_mirror = buffer(light, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST);
+        let mut said_ = vec![0u32; (layer_size + FINE_SIZE + 256 + layer_size) / 4];
+        let lower = (W * H / 2) as usize * 2;
+        said_[sea as usize / 4 + lower..].chunks_exact_mut(2).for_each(|v| v.copy_from_slice(&[2048 | 2048 << 12, f(0.5)]));
+        (0..(W * H) as usize).filter(|i| i % (W as usize) < W as usize / 2).for_each(|i| said_[i * 2..i * 2 + 2].copy_from_slice(&[2048, f(0.5)]));
+        said_[layer_size / 4..(layer_size + FINE_SIZE) / 4].chunks_exact_mut(2).for_each(|v| v.copy_from_slice(&[HALF | HALF << 16, HALF]));
+        let head = (layer_size + FINE_SIZE) / 4;
+        said_[head] = 1;
+        said_[head + 4..head + 6].copy_from_slice(&[W, H]);
+        said_[head + 51] = 1;
+        for old in 0..2 {
+            said_[head + 8 + old * 16..head + 24 + old * 16].copy_from_slice(&[f(1.0), 0, 0, f(1.0), 0, 0, f(0.5), 0, 0, f(1.0), 0, 0, 0, 0, 0, 0]);
+        }
+        said_[head + 40..head + 42].copy_from_slice(&[f(1.0), 0]);
+        // SAFETY: a mapped upload buffer of that size.
+        unsafe {
+            let mut at = std::ptr::null_mut();
+            more.Map(0, None, Some(&mut at)).unwrap();
+            std::ptr::copy_nonoverlapping(said_.as_ptr(), at.cast::<u32>(), said_.len());
+        }
+        let uav = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+        let tree = buffer(1 << 16, D3D12_HEAP_TYPE_DEFAULT, uav, D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE);
+        let control = Control { on: true, strength: 1.0, samples: 1, bounces: 3, ..Control::START };
+        let words = words(&control, 1, 0, true);
+        // SAFETY: everything recorded outlives the wait below.
+        unsafe {
+            let turn = |r: &ID3D12Resource, from, to| {
+                let mut change = D3D12_RESOURCE_BARRIER {
+                    Type: D3D12_RESOURCE_BARRIER_TYPE_TRANSITION,
+                    Flags: D3D12_RESOURCE_BARRIER_FLAG_NONE,
+                    Anonymous: D3D12_RESOURCE_BARRIER_0 {
+                        Transition: std::mem::ManuallyDrop::new(D3D12_RESOURCE_TRANSITION_BARRIER {
+                            pResource: std::mem::ManuallyDrop::new(Some(r.clone())),
+                            Subresource: D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
+                            StateBefore: from,
+                            StateAfter: to,
+                        }),
+                    },
+                };
+                list.ResourceBarrier(std::slice::from_ref(&change));
+                std::mem::ManuallyDrop::drop(&mut (*change.Anonymous.Transition).pResource);
+            };
+            list.BuildRaytracingAccelerationStructure(
+                &D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC {
+                    DestAccelerationStructureData: tree.GetGPUVirtualAddress(),
+                    Inputs: D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS {
+                        Type: D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL,
+                        ..Default::default()
+                    },
+                    ScratchAccelerationStructureData: empty.GetGPUVirtualAddress(),
+                    ..Default::default()
+                },
+                None,
+            );
+            list.ResourceBarrier(&[everything()]);
+            list.CopyBufferRegion(&world, 0, &up, 0, size as u64);
+            list.CopyBufferRegion(&world, FINE, &more, layer_size as u64, FINE_SIZE as u64);
+            list.CopyBufferRegion(&world, GLASS, &more, (layer_size + FINE_SIZE) as u64, 256);
+            list.CopyBufferRegion(&world, SEA, &more, (layer_size + FINE_SIZE) as u64, 256);
+            for y in 0..u64::from(H) {
+                list.CopyBufferRegion(&world, PANE + y * u64::from(W) * 8, &more, y * u64::from(W) * 8, u64::from(W) * 8);
+                list.CopyBufferRegion(&world, WET + y * u64::from(W) * 8, &more, sea + y * u64::from(W) * 8, u64::from(W) * 8);
+            }
+            turn(&world, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+            list.SetDescriptorHeaps(&[Some(heap.clone())]);
+            list.SetComputeRootSignature(&own.root);
+            for slot in [1, 2, 3, 4, 8] {
+                let to = if slot == 1 { &world } else { &empty };
+                list.SetComputeRootUnorderedAccessView(slot, to.GetGPUVirtualAddress());
+            }
+            list.SetComputeRootShaderResourceView(5, tree.GetGPUVirtualAddress());
+            list.SetComputeRootShaderResourceView(6, nothing.GetGPUVirtualAddress());
+            list.SetComputeRootShaderResourceView(7, tree.GetGPUVirtualAddress());
+            list.SetComputeRoot32BitConstants(0, 16, words.as_ptr().cast(), 0);
+            for _ in 0..2 {
+                passes(&list, own, &words, cover([W, H]), Some(1.0), &|name| stages.borrow_mut().push(name));
+            }
+            let mut early = words;
+            early[14] |= EARLY;
+            list.SetComputeRoot32BitConstants(0, 16, early.as_ptr().cast(), 0);
+            pane_passes(&list, own, &own.glass, false, &early, cover([W, H]));
+            early[1] = 2 | 16 << 8;
+            list.SetComputeRoot32BitConstants(0, 16, early.as_ptr().cast(), 0);
+            pane_passes(&list, own, &own.water, true, &early, cover([W, H]));
+            turn(&world, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE);
+            list.CopyBufferRegion(&back, 0, &world, LIGHT, light);
+            list.CopyBufferRegion(&mirror, 0, &world, FOUND, light);
+            list.CopyBufferRegion(&sea_mirror, 0, &world, WET, light);
+            list.Close().unwrap();
+            queue.ExecuteCommandLists(&[Some(list.cast().unwrap())]);
+            queue.Signal(&fence, 1).unwrap();
+            fence.SetEventOnCompletion(1, windows::Win32::Foundation::HANDLE::default()).unwrap();
+            device.GetDeviceRemovedReason().expect("the card held");
+        }
+        drop(pool);
+        let mut said = Vec::new();
+        if let Some(m) = &messages {
+            // SAFETY: sizes as the queue gives them.
+            unsafe {
+                for i in 0..m.GetNumStoredMessages() {
+                    let mut n = 0usize;
+                    let _ = m.GetMessage(i, None, &mut n);
+                    let mut room = vec![0u64; n.div_ceil(8)];
+                    let one = room.as_mut_ptr().cast::<D3D12_MESSAGE>();
+                    if m.GetMessage(i, Some(one), &mut n).is_ok() && (*one).Severity.0 <= D3D12_MESSAGE_SEVERITY_WARNING.0 {
+                        said.push(std::ffi::CStr::from_ptr((*one).pDescription.cast()).to_string_lossy().into_owned());
+                    }
+                }
+            }
+        }
+        eprintln!("debug layer: {} , {} messages", messages.is_some(), said.len());
+        assert!(said.is_empty(), "{said:#?}");
+        // SAFETY: the copy is done; `light` bytes.
+        let seen: Vec<u64> = unsafe {
+            let mut at = std::ptr::null_mut();
+            back.Map(0, None, Some(&mut at)).unwrap();
+            std::slice::from_raw_parts(at.cast::<u64>(), (W * H) as usize).to_vec()
+        };
+        let real = |v: u64| { let v = v as u32; let (e, m) = ((v >> 10) & 31, v & 1023); if e == 31 { f32::NAN } else if e == 0 { m as f32 / 16_777_216.0 } else { (1.0 + m as f32 / 1024.0) * (e as f32 - 15.0).exp2() } };
+        let red: Vec<f32> = seen.iter().map(|&v| real(v & 0xffff)).collect();
+        let mean = red.iter().sum::<f32>() / red.len() as f32;
+        let lit = red.iter().filter(|v| **v > 0.0).count() as f32 / red.len() as f32;
+        eprintln!("wall: mean {mean}, lit {lit}, stages {:?}", stages.borrow());
+        assert!(mean.is_finite() && mean > 0.05 && mean < 5.0 && lit > 0.9, "{mean} {lit}");
+        // SAFETY: the copy is done; rows of W x 8 bytes.
+        let red9 = |v: u64| if v >> 58 == 0 { 0.0 } else { (v & 511) as f32 * (((v >> 27) & 31) as f32 - 24.0).exp2() };
+        let of = |mirror: &ID3D12Resource| -> Vec<f32> { unsafe {
+            let mut at = std::ptr::null_mut();
+            mirror.Map(0, None, Some(&mut at)).unwrap();
+            std::slice::from_raw_parts(at.cast::<u64>(), (W * H) as usize).iter().map(|&v| red9(v)).collect()
+        } };
+        let glass = of(&mirror);
+        let wet = of(&sea_mirror);
+        let half_of = |left: bool| glass.iter().enumerate().filter(move |(i, _)| (i % (W as usize) < W as usize / 2) == left).map(|(_, v)| *v);
+        let (low, high) = half_of(true).fold((f32::MAX, 0.0f32), |(a, b), v| (a.min(v), b.max(v)));
+        eprintln!("glass: {low} to {high}, beside it {}", half_of(false).fold(0.0f32, f32::max));
+        // Ours looks up at the sky, or down at what lies under it (a part of it).
+        assert!(low > 0.1 && high < 0.52 && half_of(false).all(|v| v == 0.0), "{low} {high}");
+        let (none, water) = wet.split_at(wet.len() / 2);
+        let (low, high) = water.iter().fold((f32::MAX, 0.0f32), |(a, b), v| (a.min(*v), b.max(*v)));
+        eprintln!("water: {low} to {high}, above it {}", none.iter().fold(0.0f32, |a, b| a.max(*b)));
+        // All of it, those without a ray too, mirrors nothing but the even sky.
+        assert!(low > 0.45 && high < 0.52 && none.iter().all(|v| *v == 0.0), "{low} {high}");
+    }
+}
