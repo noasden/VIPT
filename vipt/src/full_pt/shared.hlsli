@@ -14,6 +14,16 @@
 // 16384 lamps, 256 x 96 bytes
 // 65536 pixels
 #define MAGIC 0x50543237u
+
+// The respray preview sets the transmission bit on vehicle paint too.
+// Stencil 0x4a is a vehicle (low three bits == 2) with bits 6 and 3 set.
+// GI bits 4..5 select the primary lobe (2 = clear coat), bit 3 its second layer.
+// Only this combination keeps the paint path despite the stencil.
+bool transmitsLight(uint stencil, uint gi)
+{
+    bool previewCoat = (stencil & 0x4fu) == 0x4au && (gi & 0x38u) == 0x28u;
+    return (stencil & 8u) != 0u && !previewCoat;
+}
 // How many pixels the picture may have: one of three (SIZES in full_pt.rs, which
 // takes the shaders that fit).
 #if defined(LARGE)
