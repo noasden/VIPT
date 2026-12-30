@@ -60,10 +60,14 @@ unsafe extern "system" fn DllMain(module: HINSTANCE, reason: u32, _: *mut c_void
         PathBuf::from(String::from_utf16_lossy(&path[..n])).parent().map(|p| p.join("VIPT")).unwrap_or_default()
     };
     // Where the card itself gives the corners of what a ray hits, a host may leave its own copies of them unmade:
-    // ours read those.
-    if std::env::var_os("LARP_RT_NVAPI_ELIDE_COPIES").is_none() {
-        // SAFETY: as above.
-        let _ = unsafe { SetEnvironmentVariableW(w!("LARP_RT_NVAPI_ELIDE_COPIES"), w!("0")) };
+    // ours read those. Its passes with rays then have a second form as well, which is in the host's program alone and
+    // whose registers nothing tells (vodka-continued from 1.1.4 on): the first one, as before and as beside that
+    // host's own path tracing.
+    for (name, wide) in [("LARP_RT_NVAPI_ELIDE_COPIES", w!("LARP_RT_NVAPI_ELIDE_COPIES")), (maps::CORNERS, w!("LARP_RT_NVAPI_NATIVE"))] {
+        if std::env::var_os(name).is_none() {
+            // SAFETY: as above.
+            let _ = unsafe { SetEnvironmentVariableW(wide, w!("0")) };
+        }
     }
     let _ = std::fs::create_dir_all(&folder);
     let settings = std::fs::read_to_string(folder.join(SETTINGS)).unwrap_or_default();

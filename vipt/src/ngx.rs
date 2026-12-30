@@ -117,9 +117,15 @@ static LAST: AtomicU64 = AtomicU64::new(0);
 /// A picture this long ago is the last of those that NVIDIA's made: the host has gone over to something else,
 /// or shows none. (In milliseconds: longer than any frame of a game that goes on.)
 const STALE: u64 = 1500;
-fn clock() -> u64 {
+/// Pictures by the upscaler alone since the last that Ray Reconstruction made.
+static ALONE: AtomicU32 = AtomicU32::new(0);
+pub fn clock() -> u64 {
     // SAFETY: a plain query.
     unsafe { windows::Win32::System::SystemInformation::GetTickCount64() }
+}
+/// Whether that was a moment ago, by [`clock`].
+pub fn recent(then: u64) -> bool {
+    clock().saturating_sub(then) < STALE
 }
 
 unsafe extern "C" fn evaluate(list: This, handle: This, params: This, callback: *const c_void) -> u32 {
@@ -131,17 +137,22 @@ unsafe extern "C" fn evaluate(list: This, handle: This, params: This, callback: 
             return old(list, handle, params, callback);
         };
         let map = Map::of(params);
-        if let Some(map) = &map {
+        let picture = map.as_ref().map(|map| {
             let size = |n| map.get_u32(n).unwrap_or(0).min(0xffff);
             let now = [size(c"DLSS.Render.Subrect.Dimensions.Width"), size(c"DLSS.Render.Subrect.Dimensions.Height"), size(c"OutWidth"), size(c"OutHeight")];
-            let bits = now.iter().fold(0u64, |b, &v| b << 16 | u64::from(v));
+            (now, now.iter().fold(0u64, |b, &v| b << 16 | u64::from(v)))
+        });
+        // While Ray Reconstruction makes the pictures, one alone by the upscaler stands in for one that was missed. Two in
+        // a row are the end of it, and so is another size: after a change of the DLSS mode the hosts begin with the upscaler.
+        let same = picture.is_none_or(|(_, bits)| bits == SIZES.load(Relaxed));
+        if feature == SUPER_RESOLUTION && same && denoises() && ALONE.fetch_add(1, Relaxed) == 0 {
+            return old(list, handle, params, callback);
+        }
+        if let Some((now, bits)) = picture {
             if SIZES.swap(bits, Relaxed) != bits {
                 tracing::info!(render = ?[now[0], now[1]], shown = ?[now[2], now[3]], ray_reconstruction = feature == RAY_RECONSTRUCTION, "the picture");
             }
         }
-        MADE_BY.store(feature, Relaxed);
-        LAST.store(clock(), Relaxed);
-        PICTURES.fetch_add(1, Relaxed);
         if let Some(list) = ID3D12GraphicsCommandList::from_raw_borrowed(&list) {
             crate::host::frame(list);
         }
@@ -157,12 +168,29 @@ unsafe extern "C" fn evaluate(list: This, handle: This, params: This, callback: 
         let r = old(list, handle, params, callback);
         mark(None);
         drop(told);
+        // (One that was refused is no picture: the host makes it by the other, in the same frame.)
+        if ok(r) {
+            if feature == RAY_RECONSTRUCTION {
+                ALONE.store(0, Relaxed);
+            }
+            static TURNS: AtomicU32 = AtomicU32::new(0);
+            if MADE_BY.swap(feature, Relaxed) != feature && TURNS.fetch_add(1, Relaxed) < 100 {
+                tracing::info!(ray_reconstruction = feature == RAY_RECONSTRUCTION, "what makes the picture now");
+            }
+            LAST.store(clock(), Relaxed);
+            PICTURES.fetch_add(1, Relaxed);
+        } else {
+            static SAID: AtomicU32 = AtomicU32::new(0);
+            if SAID.swap(r, Relaxed) != r {
+                tracing::warn!(feature, result = format_args!("{r:#x}"), "NGX refused a picture");
+            }
+        }
         r
     }
 }
 /// What makes the pictures: [`DLSS`], or 0 for something else or nothing yet.
 pub fn upscaler() -> u32 {
-    if MADE_BY.load(Relaxed) != 0 && clock().saturating_sub(LAST.load(Relaxed)) < STALE { DLSS } else { 0 }
+    if MADE_BY.load(Relaxed) != 0 && recent(LAST.load(Relaxed)) { DLSS } else { 0 }
 }
 pub fn denoises() -> bool {
     upscaler() == DLSS && MADE_BY.load(Relaxed) == RAY_RECONSTRUCTION

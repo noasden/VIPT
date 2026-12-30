@@ -41,6 +41,40 @@ pub fn find(params: &[Param], kind: D3D12_ROOT_PARAMETER_TYPE, register: u32, sp
 pub fn shown(params: &[Param], kind: D3D12_DESCRIPTOR_RANGE_TYPE, space: u32) -> Vec<u32> {
     params.iter().flat_map(|p| &p.ranges).filter(|r| r.0 == kind && r.3 == space && r.2 < 64).flat_map(|r| r.1..r.1 + r.2).collect()
 }
+/// What a program of ours reads that no argument there shows, by the list in its own container (`PSV0`: a kind of view,
+/// a space, the first register and the last). A pipeline of the two is refused with "invalid parameter", no more said.
+/// (Samplers are not looked at: they are in the root signature itself.)
+pub fn lacking(params: &[Param], code: &[u8]) -> Vec<String> {
+    let word = |at: usize| code.get(at..at + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()));
+    let reads = || -> Option<Vec<[u32; 3]>> {
+        let mut parts = (0..word(28)? as usize).filter_map(|i| word(32 + 4 * i)).map(|at| at as usize);
+        let part = parts.find(|&at| code.get(at..at + 4).is_some_and(|name| name == b"PSV0"))? + 8;
+        let many = part + 4 + word(part)? as usize;
+        let size = word(many + 4)? as usize;
+        (0..word(many)? as usize).map(|i| many + 8 + i * size).map(|at| Some([word(at)?, word(at + 4)?, word(at + 8)?])).collect()
+    };
+    let shows = |class: char, space: u32, register: u32| {
+        let (root, table) = match class {
+            'b' => (D3D12_ROOT_PARAMETER_TYPE_CBV, D3D12_DESCRIPTOR_RANGE_TYPE_CBV),
+            't' => (D3D12_ROOT_PARAMETER_TYPE_SRV, D3D12_DESCRIPTOR_RANGE_TYPE_SRV),
+            _ => (D3D12_ROOT_PARAMETER_TYPE_UAV, D3D12_DESCRIPTOR_RANGE_TYPE_UAV),
+        };
+        (class == 'u' && (register, space) == (REGISTER, SPACE))
+            || find(params, root, register, space).is_some()
+            || (class == 'b' && find(params, D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS, register, space).is_some())
+            || params.iter().flat_map(|p| &p.ranges).any(|r| r.0 == table && r.3 == space && (r.1..r.1.saturating_add(r.2)).contains(&register))
+    };
+    let named = |[kind, space, register]: [u32; 3]| {
+        let class = match kind {
+            2 => 'b',
+            3..=5 => 't',
+            6..=9 => 'u',
+            _ => return None,
+        };
+        (!shows(class, space, register)).then(|| format!("{class}{register} space{space}"))
+    };
+    reads().unwrap_or_default().into_iter().filter_map(named).collect()
+}
 
 /// What the arguments of a root signature are.
 /// # Safety
@@ -291,6 +325,10 @@ pub fn program(pipeline: usize, code: &[u8]) {
 pub fn program_at(pipeline: usize) -> Option<u64> {
     PROGRAMS.lock().unwrap_or_else(|e| e.into_inner()).as_ref()?.get(&pipeline).map(|c| crate::names::program(c))
 }
+/// Whether the host has given that pipeline no name: those of the title's passes have one, its own have none.
+pub fn nameless(pipeline: usize) -> bool {
+    PROGRAMS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|p| p.contains_key(&pipeline))
+}
 /// It has a name now: its program is kept no longer.
 pub fn program_of(pipeline: usize) -> Option<Vec<u8>> {
     PROGRAMS.lock().unwrap_or_else(|e| e.into_inner()).as_mut()?.remove(&pipeline)
@@ -335,10 +373,14 @@ fn taken(pipeline: usize, hash: &'static str, program: u64, code: Option<&[u8]>)
         return numbered(hash, root, &bytes, code).map(|p| (p, None));
     }
     let Some(names) = crate::names::of(hash, program) else {
-        let (params, ..) = wider(&bytes, None).inspect_err(|_| crate::maps::lacks())?;
+        let (params, ..) = wider(&bytes, None).inspect_err(|_| crate::maps::lacks(hash))?;
         let layout = crate::names::layout(&params);
         return Ok((Box::leak(Box::new(Pass { hash, root, params, wide: None, numbers: None, kin: None, parts: AtomicBool::new(false), draws: false })), Some(layout)));
     };
+    // The table does not say how these are laid out, and the host makes a second form of some.
+    if crate::full_pt::RAW.contains(&hash) && let Ok((params, ..)) = wider(&bytes, None) {
+        crate::names::laid(hash, program, crate::names::layout(&params));
+    }
     // The same for every pipeline on root signatures of the same bytes: ours are made once for each
     // pass, since two passes may name the same argument differently.
     type Wide = Result<(Vec<Param>, ID3D12RootSignature, u32), String>;
@@ -387,7 +429,7 @@ fn numbered(hash: &'static str, root: usize, bytes: &[u8], code: &[u8]) -> Resul
     match made {
         Ok(pass) => Ok(Box::leak(Box::new(pass))),
         Err(why) => {
-            crate::maps::lacks();
+            crate::maps::lacks(hash);
             tracing::warn!(hash, "a pass of the title's {why}");
             leave(theirs)
         }
@@ -440,6 +482,17 @@ mod tests {
         }
     }
 
+    #[test]
+    fn what_a_pass_does_not_hand_over_is_named() {
+        let code = include_bytes!("full_pt/lampsMask.dxil");
+        // The constants and none of the title's tables, as with `LARP_PROMOTE_BINDINGS=0`.
+        let (mut params, ..) = wider(&like_the_hosts(8), None).unwrap();
+        assert_eq!(lacking(&params, code), ["t2 space2", "t10 space2"]);
+        params[1].ranges = vec![(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 0, 19, TABLES)];
+        assert!(lacking(&params, code).is_empty());
+        // Nothing that could be read is no fault of the pass's.
+        assert!(lacking(&params, b"DXBC").is_empty());
+    }
     #[test]
     fn ours_comes_last_and_the_rest_keeps_its_numbers() {
         let (params, with, number) = wider(&like_the_hosts(8), None).unwrap();

@@ -8,7 +8,7 @@ The builds all run the game's own GPU programs on Direct3D 12, each known by the
 
 Each build puts those inputs in registers of its own choosing. The map of them lies in the build's shader cache: VIPT reads it there, and gives its programs a root signature that puts everything where they look for it. larp-more-better finds its views by number instead, and has its own way in (`numbers.rs`). That is how one library does for all four builds.
 
-It is a hybrid: what the eye sees first is still drawn by the game, and the final shading is the game's own, with VIPT's light in place of its probes, mirror rays and shadow masks. If something it needs is not found, nothing is replaced.
+It is a hybrid: what the eye sees first is still drawn by the game, and the final shading is the game's own, with VIPT's light in place of its probes, mirror rays and shadow masks. If something the light needs is not found, nothing is replaced. If only the way in for the reflections is not found, the game's own reflections stay, and F1 says so.
 
 ## What happens in a frame
 
@@ -27,7 +27,7 @@ It is a hybrid: what the eye sees first is still drawn by the game, and the fina
 
 A ray goes from each point to a random place on the disc of the sun, or on the lamp. A shadow is therefore sharp at contact and softens with distance by itself, and Ray Reconstruction makes a clean edge of the noise.
 
-The scene the rays travel through has its trees standing still, and now and then lacks one. The game's own shadow map has them, moving. So where a ray towards the sun found its way free, that map is asked as well: what it shows counts from 2 m away on, and fully from 4 m. Nearer, the rays alone decide. That is one rule for every distance (`sunCompose`).
+The scene the rays travel through has its trees standing still, and lacks some things: now and then a tree, hedges, plants in pots, power lines. The game's own shadow map has them, moving. So where a ray towards the sun found its way free, that map is asked as well (`sunCompose`). What it shows counts from 2 m away on, and fully from 4 m. Nearer, it counts for trees, and where the rays' scene has nothing at that place, so that nothing gets two shadows. For power lines, and far off where only the coarsest part of the map reaches, the game's finished shadow is taken.
 
 ## How it stays fast enough
 

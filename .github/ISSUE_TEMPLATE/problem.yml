@@ -5,14 +5,14 @@ body:
   - type: markdown
     attributes:
       value: |
-        Does it also happen with **F4 off**? If so, take VIPT out with `Remove VIPT.cmd`, restart and look again: then it is not the mod.
+        Does it also happen with **F4 off**? If so, take VIPT out with `Remove VIPT.cmd`, restart and look again. If it is still there, it is not the mod. If it is gone, please report it.
 
         `mods\VIPT\log.txt` in the build's folder helps a lot. It can contain folder names of your PC: read it before you post it. Never post files of the game, nor your save.
   - type: input
     id: version
     attributes:
       label: Version of VIPT
-      placeholder: 0.4.0
+      placeholder: 0.4.1
     validations:
       required: true
   - type: dropdown

@@ -108,6 +108,12 @@ impl Known {
         let first = all.next()?;
         all.all(|w| w.have == first.have).then(|| first.have.clone())
     }
+    /// A program whose line leaves its layout open (0) was met: now it is known.
+    fn laid(&mut self, hash: &str, program: u64, layout: u64) {
+        for way in self.ways.iter_mut().filter(|w| w.pass == hash && w.program == program && w.layout == 0) {
+            way.layout = layout;
+        }
+    }
 }
 
 fn known() -> &'static Mutex<Known> {
@@ -133,6 +139,11 @@ pub fn wanted(hash: &str) -> Option<Entries> {
 }
 pub fn alike(hash: &str, layout: u64) -> Option<Entries> {
     known().lock().unwrap_or_else(|e| e.into_inner()).alike(hash, layout)
+}
+/// How a known program is laid out, as it is met: a second form of it that the host makes for its raw reflections is
+/// another program, in none of its files, on the same root signature, and is known by that (`alike`).
+pub fn laid(hash: &str, program: u64, layout: u64) {
+    known().lock().unwrap_or_else(|e| e.into_inner()).laid(hash, program, layout);
 }
 /// From now on that program is known, and in the next runs too.
 pub fn learn(hash: &str, layout: u64, program: u64, have: Entries) {
@@ -185,5 +196,19 @@ mod tests {
         assert_eq!(known.alike("aa", 5), Some(entries("b128=2:0".split(' '))));
         assert_eq!(known.alike("bb", 6), None);
         assert_eq!(known.alike("aa", 7), None);
+    }
+
+    #[test]
+    fn a_second_form_of_a_program_is_known_by_the_layout_of_the_first() {
+        let mut known = read("want aa 0 0 T0=1:9\nhave aa 0 22 T4=1:9\nhave bb 0 22 T4=1:8\n");
+        assert_eq!(known.alike("aa", 5), None);
+        known.laid("aa", 0x33, 5);
+        assert_eq!(known.alike("aa", 5), None);
+        known.laid("aa", 0x22, 5);
+        assert_eq!(known.alike("aa", 5), Some(entries("T4=1:9".split(' '))));
+        assert_eq!(known.alike("bb", 5), None);
+        // Once known it stays.
+        known.laid("aa", 0x22, 6);
+        assert_eq!(known.alike("aa", 6), None);
     }
 }

@@ -4,11 +4,14 @@ WHAT IT NEEDS
   Windows 10 or 11, an NVIDIA RTX card with 8 GB or more, and the game
   already running in one of these builds, not modified:
     VODKA 0.9.2
-    vodka-continued 1.1.3
-    Tequila 0.8.2 (Classic)
+    vodka-continued 1.1.5, with the Legacy renderer
+    Tequila 1.0.0, with the Classic renderer
     larp-more-better 0.9.1
   In the build's settings (F10): Upscaler = DLSS, Ray Reconstruction = on.
   Another version may work: the installer says so and asks first.
+  The Native renderers of vodka-continued and Tequila are another program
+  inside: VIPT does not work there. A new install of vodka-continued starts
+  on Native: choose Legacy in its launcher.
 
 INSTALL
   1. Extract this zip anywhere, and close the game.
@@ -36,6 +39,11 @@ IN THE GAME
   F10  the build's own settings (DLSS, Ray Reconstruction, frame generation)
   When path tracing cannot run, the F1 menu says why, and the picture is the
   game's own. The first start with a build takes longer.
+  If F1 names a switch such as LARP_LEAN_SHADERS or LARP_PROMOTE_BINDINGS,
+  your build was started with it, and VIPT cannot work that way: take the
+  switch out where you set it (your launcher, or the file that starts the
+  build) and start again.
+  Path Traced Shadows in F1, off: the sun's shadows are the game's again.
 
 SETTINGS AND SPEED
   VIPT changes none of the build's settings. Frame generation is the build's

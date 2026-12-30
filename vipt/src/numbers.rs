@@ -406,7 +406,7 @@ pub fn seen(state: &State) {
 /// one that ours stand on for the materials reads neither paint nor cloths: ours found empty views there, and all
 /// vehicles came out in the first colour of the title's palette, a green.
 pub const MATERIALS: &str = "32738648a576fea0";
-const TOLD: [usize; 9] = [22, 31, 38, 43, 44, 45, 72, 80, 93];
+const TOLD: [usize; 10] = [22, 31, 38, 43, 44, 45, 61, 72, 80, 93];
 /// For each of those its number, how far into the view it begins (all ones: the build's own table has that), and in
 /// which picture it was said last.
 static SAID: [(AtomicU64, AtomicU64); TOLD.len()] = [const { (AtomicU64::new(u64::MAX), AtomicU64::new(0)) }; TOLD.len()];
@@ -837,7 +837,7 @@ mod tests {
         let of = |hash: u64| format!("{hash:016x}");
         let all = store(&pack, &|h| of(h) == MATERIALS || crate::part::kin(&of(h))).unwrap();
         let (own, kin): (Vec<_>, Vec<_>) = all.iter().partition(|a| of(a.0) == MATERIALS);
-        assert!(!own.is_empty() && kin.len() >= 62, "{} and {}", own.len(), kin.len());
+        assert!(!own.is_empty() && kin.len() >= 77, "{} and {}", own.len(), kin.len());
         for entry in TOLD {
             let told = kin.iter().filter(|a| a.2.listed((0, entry as u32)).is_some()).count();
             let has = own.iter().any(|a| a.2.listed((0, entry as u32)).is_some());

@@ -1,5 +1,61 @@
 # Changelog
 
+## 0.4.1
+
+Tested with VODKA 0.9.2, vodka-continued 1.1.5 (Legacy renderer), Tequila 1.0.0 (Classic renderer) and larp-more-better 0.9.1.
+
+**Builds and start**
+
+- **vodka-continued 1.1.4 and later** work, with the Legacy renderer. These builds have path tracing of their own inside, an experiment that is off by default: the installer of 0.4.0 took them for an old VIPT and refused them. Where the mod was put in by hand on an NVIDIA card, F1 said "Not made for this build yet". Leave the build's own path tracing off: the two do not run together.
+- **Raw reflections** (`raw_reflections` in VODKA and vodka-continued): VIPT's own reflections go in there too. They were black, and smeared as the camera turned. Checked in game on VODKA only.
+- **Tequila with Max Ray Tracing:** reflections on glossy floors no longer slide as the camera turns, and metal is no longer darker than without path tracing (#3).
+- "Making room for a larger picture" and "Getting ready" no longer stay there without a word. F1 gives the reason, and pressing F4 twice tries again after a refusal. After five minutes it says to pick a lower DLSS mode or to restart, and the next start does not take up the size that got stuck.
+- A change of DLSS mode, or a single picture without Ray Reconstruction, no longer turns path tracing off.
+- While path tracing waits, or cannot make a frame, the picture is the game's own in full, its lamp shadows too.
+- Ultra-wide screens on cards with 12 GB or more: the very first start prepares the right picture size at once. Not tried on such a screen.
+- The settings of the last session are read before the first picture. F4 pressed while loading used to change the default ones.
+- F1 no longer asks for DLSS when it is on and something else is in the way, nor in the main menu and while the game is loading (#8). It names what keeps VIPT out: the build's own path tracing, or a switch such as `LARP_LEAN_SHADERS` or `LARP_PROMOTE_BINDINGS=0`. In the Native renderer of vodka-continued VIPT does not start at all, and F1 stays closed: choose Legacy.
+- Installer: it reads the version of vodka-continued, takes the right program where an old `vodka.exe` lies beside it, and no longer ends a removal with a false warning.
+
+**Menu**
+
+- F1 has a new look, with a mark of its own, and is sharp at every screen size.
+- New switch: **Path Traced Shadows**. Off gives the sun's shadows back to the game. On by default.
+- Compare (F2): the menu named the wrong sides. The game's own light is on the left, path tracing on the right. The line between them is drawn over the finished picture: it no longer takes the colour of the scene, nor leaves a second line behind as the camera turns.
+
+**Shadows**
+
+- Hedges and plants in pots have their shade on the ground again.
+- Distant trees and thin things have their shade again where the game's far shadow map knows it and the rays do not. Distant woods are no longer pale yellow under a low sun (#3).
+- Power lines have their shade on the ground. Most of it was lost. Checked on VODKA only.
+
+**Reflections, water and materials**
+
+- The sea, rivers and pools are in reflections. They were a black hole.
+- No dark band over the horizon in reflections.
+- Half-shiny floors: Ray Reconstruction gets the right distance of what they mirror. The difference was too small to see in the one place tried.
+- Lit signs and traffic lights have their own colour and strength in reflections. Many were pale, or next to nothing. The same was corrected for tubes and screens placed in series, but none was found in the game to check it.
+- Things placed in series have their own colour in reflections and in the light they send on, not that of their model.
+- People have their hair in windows, mirrors and water. They were bald (#10).
+- The glowing bears in the bay: no more white squares and black spots, and each glows in the water in its own colour.
+- Clear, shallow water: no more straight edges and faceted shapes on the bottom, and things that stand in the water no longer show as if they lay on it. Corrected in the code, not met here in game: a hard line can remain near the shore.
+- Metallic car paint keeps its clear coat in the respray preview instead of turning almost black. By tikD1337 (#9).
+- Chrome and varnish no longer lose most of their reflection on parts that the rays' scene lacks, and curved metal has the highlight its roughness asks for.
+- No more black dots on shiny things with relief, such as mosaics and thin trims. Found by reading the code, not seen in game.
+
+**Light**
+
+- No more bright line at the foot of walls, mats and boxes.
+- Curtains, blinds and plants next to a lamp: light is no longer cut in steps of small squares.
+- Haze: no more bright rim around roofs and corners at night, left over from the light of the day.
+- No straight border on facades where the boxes of the light memory change size.
+- Bounced light on a wall no longer goes up or down with how bright the rest of the picture is, for instance after a quick turn towards a neon sign. Checked by calculation, not seen in game.
+
+**Speed**
+
+- Parts of the picture that counted as new again and again got up to four times the rays they needed. They no longer do. With the camera still, on an RTX 3060 Ti at 1440p DLSS Quality (vodka-continued 1.1.5), this change alone took the mod's own time on the card from 26.3 to 22.1 ms a frame in a shopping street by day, from 29.8 to 25.8 ms in a neon street and from 35.4 to 33.7 ms in a hotel lobby, both at night.
+- The other changes cost 0.5 to 4 % of the time of a frame in the three places measured on VODKA, the most in the hotel lobby: there 0.4.1 is not faster than 0.4.0. On Tequila with Max Ray Tracing, where 0.4.0 lost its reflections, they cost 2 to 3 ms a frame.
+
 ## 0.4.0
 
 The first version that is a mod of its own.

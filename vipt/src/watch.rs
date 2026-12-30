@@ -34,6 +34,17 @@ pub fn module() -> Option<HMODULE> {
     }
 }
 
+/// Whether the build runs its native renderer. It draws the game with programs of its own: the passes ours stand
+/// among are not there. (The libraries that hold it in Tequila and in Vodka Continued.)
+pub fn native() -> bool {
+    static NATIVE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *NATIVE.get_or_init(|| {
+        // SAFETY: plain queries of what is loaded.
+        let loaded = |name: PCWSTR| unsafe { GetModuleHandleW(name) }.is_ok();
+        loaded(w!("tequila_native.dll")) || loaded(w!("hustler_game.dll"))
+    })
+}
+
 /// Begins to watch. To be called before the host makes its device; false where it cannot be.
 pub fn begin() -> bool {
     let Some(module) = module() else { return false };
@@ -298,11 +309,12 @@ crate::methods! { $ LISTS;
     3 set_heaps(this, many: u32, heaps: *const This) {
         old!(many, heaps);
         if !list::ours() && let Some(s) = unsafe { list::state(this) } {
-            s.heaps = [0; 2];
-            for i in 0..many.min(2) as usize {
+            let mut now = [0; 2];
+            for (i, now) in now.iter_mut().enumerate().take(many as usize) {
                 // SAFETY: that many are there.
-                s.heaps[i] = unsafe { *heaps.add(i) } as usize;
+                *now = unsafe { *heaps.add(i) } as usize;
             }
+            s.set_heaps(now);
         }
     }
     4 set_root(this, root: This) {
@@ -323,7 +335,13 @@ crate::methods! { $ LISTS;
             s.constants(number, &[value], offset);
             if s.told(number, value, offset) && s.whole() && let Some(pass) = s.pass {
                 // SAFETY: as above.
-                part::last(&unsafe { List::new(this, s) }, pass);
+                let list = unsafe { List::new(this, s) };
+                part::last(&list, pass);
+                let again = list.again.get();
+                drop(list);
+                if again {
+                    s.hold();
+                }
             }
         }
     }
@@ -450,7 +468,9 @@ fn around(this: This, title: &mut dyn FnMut()) {
     let Some(pass) = s.pass.filter(|_| s.whole()) else {
         crate::numbers::seen(s);
         crate::full_pt::note_other(s.serial, || (root::program_at(s.pipeline), s.pass.map(|p| p.hash), s.whole()));
-        return title();
+        title();
+        // SAFETY: as above.
+        return unsafe { list::once_more(this, s, part::again) };
     };
     if let Some(map) = &pass.kin {
         crate::numbers::learn(map, s);
@@ -477,6 +497,11 @@ fn around(this: This, title: &mut dyn FnMut()) {
     // SAFETY: as above.
     let list = unsafe { List::new(this, s) };
     part::after(&list, pass, !waits);
+    let again = list.again.get();
+    drop(list);
+    if again {
+        s.hold();
+    }
 }
 
 /// Makes a compute pipeline of ours, unseen by the watch.

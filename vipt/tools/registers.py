@@ -89,6 +89,24 @@ def fnv(data):
     return h
 
 
+# The programs the title runs in place of some of these where the host hands its reflections on as they were traced
+# ("raw"), and those that ready its water's rays, which show there which way the water faces. Ours are for the most part
+# the same as on the others, and go by the names they have there. A program of 0 is nobody's: VODKA's own numbers come
+# in a line of their own, as another build's would (its programs by their own bytes; their layouts were not taken down).
+RAW = """
+want 4031c6c05fa7ec48 0 0 b128=0:129 U3=1:15 U4=1:17
+want 1069ceb574bc92ca 0 0 b128=0:129 b129=1:12 t128=0:22 t129=1:1 T6=0:117 U0=1:10 U1=1:11
+want 441c0b3940ddfa2d 0 0 b128=0:129 b129=1:12 t128=0:22 t129=1:1 T5=1:4 U0=1:10 U1=1:11
+want 049459e0c78e0d50 0 0 b128=0:129 T6=1:9
+want 11276d0c8bbe180a 0 0 b128=0:129 T6=1:9
+have 4031c6c05fa7ec48 0 7fae17895c9f1e94 b128=0:129 b129=1:18 t128=0:22 t129=1:1 t130=0:34 T0=0:94 T1=1:6 T2=1:8 T3=1:4 T4=1:9 T5=0:56 T6=0:66 T7=0:86 T8=1:0 T9=1:5 T10=1:7 T11=1:10 T12=1:12 U0=1:13 U1=1:14 U2=1:16
+have 1069ceb574bc92ca 0 6c5841c1811860f1 b128=0:129 b129=1:12 t128=0:22 t129=1:1 t130=0:25 t131=0:28 t132=0:34 T0=1:3 T1=1:7 T2=1:9 T3=0:66 T4=0:86 T5=0:117 T6=1:0 T7=1:2 U0=1:10 U1=1:11
+have 441c0b3940ddfa2d 0 090e98903f2e705f b128=0:129 b129=1:12 t128=0:22 t129=1:1 t130=0:34 T0=1:3 T1=1:7 T2=1:9 T3=0:86 T4=1:0 T5=1:2 T6=1:4 U0=1:10 U1=1:11
+have 049459e0c78e0d50 0 86b762070ae1a140 b128=0:129 b129=0:132 b130=1:18 t128=1:2 t129=0:25 T0=0:45 T1=1:0 T2=1:3 T3=1:4 T4=1:9 U0=1:12 U1=1:11 U2=1:10 U3=1:17 U4=1:14 U5=1:15 U6=1:16
+have 11276d0c8bbe180a 0 c10bac42be9a7c1b b128=0:129 b129=0:132 b130=1:18 t128=0:28 t129=1:2 t130=0:25 T0=0:44 T1=1:5 T2=0:45 T3=0:66 T4=0:117 T5=1:0 T6=1:3 T7=1:4 T8=1:9 U0=1:12 U1=1:11 U2=1:10 U3=1:17 U4=1:14 U5=1:15 U6=1:16
+"""
+
+
 def table(out, ours, *others):
     """`registers.txt`: ours first, then each other way a pass is numbered."""
     entries = lambda m: ' '.join(f'{c}{r}={s}:{e}' for c, rows in (('b', m['b']), ('t', m['t']), ('T', m['T']), ('U', m['U'])) for r, s, e, *_ in rows)
@@ -104,6 +122,7 @@ def table(out, ours, *others):
             lost = [f'{c}{r}={s}:{e}' for c, rows in (('b', ours[h]['b']), ('t', ours[h]['t']), ('T', ours[h]['T']), ('U', ours[h]['U'])) for r, s, e, *_ in rows if (c, s, e) not in have]
             user = [u[:4] for u in m['user']] == [u[:4] for u in ours[h]['user']]
             print(h, 'same' if m['layout'] == ours[h]['layout'] else 'renamed', '' if user else f"USER DATA DIFFERS {ours[h]['user']} / {m['user']}", ('not there: ' + ' '.join(lost)) if lost else '')
+    lines += RAW.strip().splitlines()
     open(out, 'w', encoding='utf-8', newline='\n').write('\n'.join(lines) + '\n')
 
 

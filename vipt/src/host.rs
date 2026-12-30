@@ -113,6 +113,10 @@ impl<'a> HostList<'a> {
     pub fn leaves(&self) {
         self.of.leaves();
     }
+    /// What was just recorded goes in once more if the host writes over it (`list::once_more`).
+    pub fn goes_over(&self) {
+        self.of.again.set(true);
+    }
     /// (The host put its own down before the dispatch that brought us here.)
     pub fn flush_pending_barriers(&self) {}
     pub fn note_gpu_work(&self) {}
@@ -218,6 +222,8 @@ pub struct Stage {
     pub sizes: bool,
     /// The build finds the title's views by number (`numbers.rs`).
     pub numbers: bool,
+    /// What the host's root signature is made of, by our names.
+    pub params: &'static [crate::root::Param],
 }
 
 #[cfg(test)]

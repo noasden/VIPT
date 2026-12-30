@@ -50,6 +50,7 @@ void materials()
     world.Store3(OFF_WORN + 48u, uint3(bufferOf(31u), lists.Load((ud[1].x >> 5u << 2u) + 372u)));
     // How the pictures of moving signs, and the cells of sheets of pictures, lie.
     world.Store2(OFF_MOVES, bufferOf(47u));
+    world.Store2(OFF_SHARED, bufferOf(61u));
     world.Store(OFF_MOVES + 16u, scene.Load(1544u + hour.y));
     world.Store(976, 1u);
 }

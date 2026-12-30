@@ -1,6 +1,6 @@
 //! What the F1 menu shows of the path tracing, and what it changes.
 
-use super::{CONTROL, Control, WHOLE, enabled, folder, hindered};
+use super::{CONTROL, Control, WHOLE, again, enabled, folder, hindered};
 use std::sync::atomic::Ordering::Relaxed;
 
 /// The profiles: a name, a line about it, and what it sets, as `settings.txt` has
@@ -20,6 +20,8 @@ pub struct Status {
     /// Why it cannot be, although it is on.
     pub hindered: Option<&'static str>,
     pub split: bool,
+    /// The sun's shadows are ours.
+    pub shadows: bool,
     /// The one whose every value is set, if any.
     pub profile: Option<usize>,
     pub paths: u32,
@@ -47,8 +49,10 @@ pub fn status() -> Option<Status> {
     Some(Status {
         on: c.on,
         running: c.on && WHOLE.load(Relaxed) & 1 != 0,
-        hindered: hindered().filter(|_| c.on),
+        // (Not asked while it is off: it would make passes and memory for a larger picture.)
+        hindered: if c.on { hindered() } else { None },
         split: c.split > 0.0,
+        shadows: c.sun > 0.0,
         profile: (0..PROFILES.len()).find(|&i| with(&c, i) == c),
         paths: c.samples,
         bounces: c.bounces,
@@ -58,15 +62,33 @@ pub fn status() -> Option<Status> {
     })
 }
 
+/// How far over the picture the two halves meet while they are side by side, 0 to 1 (`edgeOf` in instead.hlsl).
+pub fn border() -> Option<f32> {
+    let split = CONTROL.lock().unwrap_or_else(|e| e.into_inner()).split;
+    let [wide, ..] = crate::ngx::sizes().filter(|s| s[0] > 0)?;
+    let edge = (split * wide as f32) as u32 & !7;
+    (edge > 0 && status().is_some_and(|s| s.running)).then(|| edge as f32 / wide as f32)
+}
+
 pub fn turn(on: bool) {
     CONTROL.lock().unwrap_or_else(|e| e.into_inner()).on = on;
     tracing::info!(on, "PT full: menu");
     keep(if on { "on=1" } else { "on=0" });
+    if on {
+        again();
+    }
 }
 
 pub fn side_by_side(split: bool) {
     CONTROL.lock().unwrap_or_else(|e| e.into_inner()).split = if split { 0.5 } else { 0.0 };
     tracing::info!(split, "PT full: menu");
+}
+
+/// The sun's shadows: by our rays, or as the game makes them.
+pub fn shadows(ours: bool) {
+    CONTROL.lock().unwrap_or_else(|e| e.into_inner()).sun = f32::from(u8::from(ours));
+    tracing::info!(ours, "PT full: menu, the sun's shadows");
+    keep(if ours { "sun=1" } else { "sun=0" });
 }
 
 /// `text` with the values of `new` in place of its own.

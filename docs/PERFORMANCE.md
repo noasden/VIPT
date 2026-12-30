@@ -15,7 +15,15 @@ Normal profile, without frame generation, camera at rest.
 
 The places differ from line to line, so the lines do not compare the builds. At the same place VIPT costs about the same on VODKA, vodka-continued and LMB. Tequila's frame rate is uneven, with or without VIPT.
 
-No gain in speed over 0.3.4 is claimed: the two were not measured in the same way.
+**0.4.1:** the mod's own time on the card, without Ray Reconstruction, on an RTX 3060 Ti at 1440p DLSS Quality with vodka-continued 1.1.5, camera still, before and after the change that saves rays. "Before" is 0.4.1 without that change, not 0.4.0: the other fixes cost 0.5 to 4 % of the time of a frame in the three places measured on VODKA. The FPS were not measured again.
+
+| Place | Before | After |
+|---|---|---|
+| Shopping street by day | 26.3 ms | 22.1 ms |
+| Neon street at night | 29.8 ms | 25.8 ms |
+| Hotel lobby at night | 35.4 ms | 33.7 ms |
+
+No gain in speed over 0.3.4 is claimed: the mod works out more than 0.3.4 did, and still takes longer.
 
 **Earlier versions, for reference only:** 16 to 17 FPS with 0.3.4 on an RTX 3060 Ti (1440p DLSS Quality, busy street, Normal) and 14 with Max. About 22 FPS reported on an RTX 5080 (1440p DLAA). About 34 FPS reported on an RTX 5090 (3440 x 1440, DLSS Ultra Quality, Max). The two reports were not made under controlled conditions.
 

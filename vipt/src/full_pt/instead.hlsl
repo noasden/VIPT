@@ -5,6 +5,10 @@
 //  putWaves    the same pass, the light that waves throw on what is above them
 //  putGleam    71883e40620a567a, its filter of the reflections
 //  putGleamB   dce085c07b9414b6, the blur after that (-DBLUR)
+//  putGleamR   4031c6c05fa7ec48, in place of both where the host hands the reflections
+//              on as they were traced (-DRAW)
+//  gleamForm   2cc4c197ee29e291, how large and in what form its mirrors are, for putGleamR
+//              and "waterFacing"
 //  lampsKnown, lampsTaken  307e048e4cdd99d4, its lamps of each tile
 //  wideCone    117143a278e9a631, what it takes to hide a pixel's mirror
 //  noProbes    b538852f58c99307, where it puts its light probes
@@ -36,14 +40,12 @@ float3 unpack9e5(uint v)
 }
 // Whether this pixel takes ours: by how much, 0 where the title's stays.
 uint edgeOf(uint width) { return uint(asfloat(world.Load(108)) * float(width)) & ~7u; }
-float share(uint2 id, uint2 full, out bool seam)
+float share(uint2 id, uint2 full)
 {
-    seam = false;
     uint2 f = world.Load2(16);
     float amount = asfloat(world.Load(104)), farFade = asfloat(world.Load(116));
     if (world.Load(4) != MAGIC || amount <= 0.0 || world.Load(OFF_PATH + 392u) == 0u || any(full != f.xy) || any(id >= f.xy) || f.x * f.y > PIXELS) return 0.0;
-    uint edge = edgeOf(f.x);
-    if (id.x < edge) { seam = id.x + 2u > edge; return 0.0; }
+    if (id.x < edgeOf(f.x)) return 0.0; // (The line between the halves is the menu's to draw, over the finished picture.)
     float z = asfloat(world.Load(OFF_FG + (id.y * f.x + id.x) * 16u));
     return z > 0.0 ? saturate((farFade - z) / (0.2 * farFade)) : 0.0;
 }
@@ -158,9 +160,8 @@ void putLight(uint3 id : SV_DispatchThreadID)
 {
     uint2 full = uint2(asfloat(cbMain_d[1].xy) + 0.5);
     if (all(id.xy == 0u)) { MARK(4u) world.Store2(OFF_PATH + 404u, full); }
-    bool line_; float part = share(id.xy, full, line_);
+    float part = share(id.xy, full);
     bool packed = cbMain_d[2].w != 0u;
-    if (line_) { if (packed) lightPacked[id.xy] = asfloat(pack9e5(8.0)).xxxx; else lightFloat[id.xy] = 8.0; }
     bool tight = cbTone_d[42].x != 0u, empty = (cut() & 4u) != 0u;
     if (empty && bare(id.xy, full))
     {
@@ -331,8 +332,16 @@ RWTexture2D<float4> gleamPacked : register(u4, space2);
 [numthreads(8, 8, 1)]
 void putGleam(uint3 id : SV_DispatchThreadID)
 {
+#ifdef RAW
+    // (A build may not hand that pass the constants that say so: "gleamForm".)
+    uint4 form = world.Load4(OFF_FORM);
+    if (form.w != MAGIC) return;
+    uint2 full = form.xy;
+    bool packed = form.z != 0u;
+#else
     uint2 full = uint2(asfloat(cbMain_d[3].xy) + 0.5);
     bool packed = cbMain_d[42].x != 0u;
+#endif
 #ifdef BLUR
     packed = packed && cbMain_d[40].z != 0u;
     if (all(id.xy == 0u)) { MARK(6u) world.Store3(OFF_PATH + 424u, uint3(full, packed)); }
@@ -343,12 +352,17 @@ void putGleam(uint3 id : SV_DispatchThreadID)
     if (all(id.xy == 0u)) { world.Store4(OFF_GLASS + 208u, uint4(cbMain_d[4].xy, cbMain_d[6].xy)); world.Store(OFF_GLASS + 224u, cbMain_d[42].x); }
 #endif
 #ifndef GIVEN
+#ifdef RAW
+    // (The same two pictures, each one place earlier in that pass's list.)
+    uint slot = lists.Load(((ud[1].y >> 5) << 2) + (packed ? 68u : 60u)) & 0xfffffffu;
+#else
     uint slot = lists.Load(((ud[1].y >> 5) << 2) + (packed ? 72u : 64u)) & 0xfffffffu;
+#endif
     if (slot == 0u || slot >= 999999u) return;
     RWTexture2D<float4> gleamFloat = ResourceDescriptorHeap[slot], gleamPacked = ResourceDescriptorHeap[slot];
 #endif
 #endif
-    bool line_; float part = share(id.xy, full, line_);
+    float part = share(id.xy, full);
     if ((cut() & 2u) && bare(id.xy, full)) { if (packed) gleamPacked[id.xy] = asfloat(pack9e5(0.0)).xxxx; else gleamFloat[id.xy] = 0.0; }
     if (part <= 0.0) return;
     float3 was = packed ? unpack9e5(asuint(gleamPacked[id.xy].x)) : gleamFloat[id.xy].rgb;
@@ -386,7 +400,7 @@ void wideCone(uint3 id : SV_DispatchThreadID)
         uint3 c = uint3(saturate(v.xyz) * 255.0 + 0.5);
         world.Store(OFF_FG + (id.y * f.x + id.x) * 16u + 12u, c.x | c.y << 8 | c.z << 16);
     }
-    bool line_; float part = share(id.xy, full, line_);
+    float part = share(id.xy, full);
     if (part <= 0.0) return;
     float3 way = v.xyz * 2.0 - 1.0;
     float size = length(way);
@@ -520,6 +534,20 @@ void noProbes(uint3 id : SV_DispatchThreadID)
 #else
     probes.Store((id.y * count.x + id.x) * 12u + ((ud[1].z >> 20) & 12u) + 4u, 0xbf800000u);
 #endif
+}
+#endif
+
+#ifdef FORM
+// How large the title's pictures of what surfaces mirror are, and in which of its two forms it keeps them;
+// and how large that of its water is.
+[numthreads(1, 1, 1)]
+void gleamForm()
+{
+    uint2 water = uint2(asfloat(cbMain_d[5].xy) + 0.5);
+    world.Store4(OFF_FORM, uint4(uint2(asfloat(cbMain_d[3].xy) + 0.5), cbMain_d[42].x != 0u, MAGIC));
+    world.Store(OFF_FORM + 16u, water.x | water.y << 16);
+    // (For the glass, as putGleamG notes it where the title filters its mirrors itself: pane.hlsl.)
+    world.Store4(OFF_GLASS + 208u, uint4(cbMain_d[4].xy, cbMain_d[6].xy)); world.Store(OFF_GLASS + 224u, cbMain_d[42].x);
 }
 #endif
 

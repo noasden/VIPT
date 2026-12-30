@@ -16,7 +16,7 @@ $known=@(
 )
 # The versions that VIPT was played with. Others may do as well: what VIPT needs it looks for by itself, and where
 # it does not find all of it the game keeps its own picture. That is said before anything is written.
-$tried=@{ 'VODKA'='0.9.2'; 'vodka-continued'='1.1.3'; 'Tequila Classic'='0.8.2'; 'larp-more-better'='0.9.1' }
+$tried=@{ 'VODKA'='0.9.2'; 'vodka-continued'='1.1.5'; 'Tequila Classic'='1.0.0'; 'larp-more-better'='0.9.1' }
 $larp='329160E345C2B8D025B65918F0E7FD07BE59E6E6BE2550B690F10D418CC59810' # larp-more-better does not say its version: its larp_runtime.dll
 function Stop-Here($why){ Write-Host ''; Write-Host $why -ForegroundColor Yellow; Write-Host 'Nothing was changed.'; exit 1 }
 # An antivirus may read the file in the very moment it is written: not a reason to stop.
@@ -32,7 +32,7 @@ function Get-Sum($path){ (Get-FileHash -LiteralPath $path -Algorithm SHA256).Has
 if(!$Build){
   Add-Type -AssemblyName System.Windows.Forms
   $pick=New-Object System.Windows.Forms.FolderBrowserDialog
-  $pick.Description='Pick the folder of your build (the one with vodka.exe, tequila.exe or larp.exe in it)'
+  $pick.Description='Pick the folder of your build (the one with vodka.exe, vodka-continued.exe, tequila.exe or larp.exe in it)'
   if($pick.ShowDialog() -ne 'OK'){ Stop-Here 'No folder was picked.' }
   $Build=$pick.SelectedPath
 }
@@ -43,6 +43,8 @@ $Build=(Get-Item -LiteralPath $Build -Force).FullName.TrimEnd('\')
 if(Test-Path -LiteralPath $Build -PathType Leaf){ $Build=Split-Path -LiteralPath $Build }
 $here=@($known | Where-Object { Test-Path -LiteralPath "$Build\$($_[0])" })
 if($here.Count -eq 0){ Stop-Here "No build that VIPT knows is in $Build.`nIt has to be the folder with vodka.exe, tequila.exe, vodka-continued.exe or larp.exe in it." }
+# vodka-continued is put over a VODKA folder, whose old program may still be there.
+if($here.Count -eq 2 -and $here[0][0] -eq 'vodka.exe' -and $here[1][0] -eq 'vodka-continued.exe'){ $here=@(,$here[1]) }
 if($here.Count -gt 1){ Stop-Here "More than one build is in $Build : $(($here | ForEach-Object { $_[1] }) -join ', ')." }
 $exe,$name,$early=$here[0]
 # What the program says of itself: its version, and whether path tracing is inside already.
@@ -51,6 +53,12 @@ $inside=$text.Contains('VODKA_PT_OUT'); $is=''
 if($text -match 'VODKA-BUILD-ID:(continued-)?([0-9][0-9A-Za-z.\-]{0,20});'){ $is=$Matches[2]; if($Matches[1]){ $name='vodka-continued' } }
 elseif($name -eq 'Tequila Classic' -and $text -match 'TEQUILA v([0-9]+\.[0-9]+\.[0-9]+)'){ $is=$Matches[1] }
 elseif($name -eq 'larp-more-better' -and (Test-Path -LiteralPath "$Build\larp_runtime.dll") -and (Get-Sum "$Build\larp_runtime.dll") -eq $larp){ $is=$tried[$name] }
+# vodka-continued marks its program with a commit, and says its version in the file's properties. Since 1.1.4 it has
+# path tracing of its own inside, off by default: that is no older VIPT. Where it is turned on, F1 says so.
+if($name -eq 'vodka-continued' -or $text.Contains('vodka-continued.exe')){
+  $name='vodka-continued'; $inside=$false
+  if(!$is){ $is="$((Get-Item -LiteralPath "$Build\$exe" -Force).VersionInfo.ProductVersion)".Trim() }
+}
 $text=$null
 $running=@(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq "$Build\$exe" })
 if($running){ Stop-Here "$name is running. Close the game first." }
@@ -79,7 +87,7 @@ $files=[ordered]@{ 'mods\vipt.dll'='vipt.dll' }
 if($early){ $files[$early]='winmm.dll' }
 
 if($Remove){
-  $all=@($files.Keys)+@($had.Keys)+@('winmm.dll') | Select-Object -Unique
+  $all=@($files.Keys)+@($had.Keys | Where-Object { $_ -ne 'mods\' })+@('winmm.dll') | Select-Object -Unique
   $null=Repair-Cut $all
   $gone=0; $kept=@()
   foreach($p in $all){

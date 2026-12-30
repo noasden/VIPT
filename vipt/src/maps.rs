@@ -20,16 +20,37 @@ static UNKNOWN: AtomicUsize = AtomicUsize::new(0);
 /// Why the light has to wait or cannot be ours in this build.
 pub fn hinder() -> Option<&'static str> {
     if UNKNOWN.load(Relaxed) > 0 {
-        Some("Not made for this build yet: the picture is the game's own")
+        Some(switched_off().unwrap_or("Not made for this build yet: the picture is the game's own"))
     } else if WAITING.load(Relaxed) > 0 {
         Some("Getting to know this build: a moment, the first time")
     } else {
         None
     }
 }
+/// The host's switch for passes that ask the card for the corners of what a ray hits (`rt/nvapi.rs` of vodka-continued).
+pub const CORNERS: &str = "LARP_RT_NVAPI_NATIVE";
+/// The host was started with one of the switches that keep what the title's passes read out of their root signatures,
+/// there to find faults (`promote_bindings_enabled` in `emit/lower.rs` of VODKA for all of them, `parse_lean_shaders`
+/// in `pipeline/host.rs` for those it names): ours find nothing on a pass then.
+pub fn switched_off() -> Option<&'static str> {
+    let is = |name: &str, test: &dyn Fn(&str) -> bool| std::env::var(name).is_ok_and(|v| test(v.trim()));
+    if is("LARP_PROMOTE_BINDINGS", &|v| ["0", "off", "false"].iter().any(|off| v.eq_ignore_ascii_case(off))) {
+        Some("Start the build without LARP_PROMOTE_BINDINGS=0")
+    } else if is("LARP_LEAN_SHADERS", &|v| v.split(|c: char| !c.is_ascii_alphanumeric()).any(|w| crate::part::wants(&w.to_ascii_lowercase()).is_some())) {
+        Some("Start the build without LARP_LEAN_SHADERS")
+    } else if is(CORNERS, &|v| ["1", "on", "true", "yes"].iter().any(|on| v.eq_ignore_ascii_case(on))) {
+        Some("Start the build without LARP_RT_NVAPI_NATIVE")
+    } else {
+        None
+    }
+}
 /// One of ours does not find on a pass what it reads: the build hands that pass something else.
-pub fn lacks() {
-    UNKNOWN.fetch_add(1, Relaxed);
+pub fn lacks(hash: &str) {
+    UNKNOWN.fetch_add(counts(hash), Relaxed);
+}
+/// 1 for a pass that the light has to wait for, 0 for one that the host may never run (`full_pt::RAW`).
+fn counts(hash: &str) -> usize {
+    usize::from(!crate::full_pt::RAW.contains(&hash))
 }
 
 /// A program of the host's whose map is asked for.
@@ -45,7 +66,7 @@ static QUEUE: Mutex<Vec<Asked>> = Mutex::new(Vec::new());
 static AT_WORK: AtomicBool = AtomicBool::new(false);
 /// Looks for that map on a thread of its own; the pass then takes part from the next time it is set.
 pub fn ask(asked: Asked) {
-    WAITING.fetch_add(1, Relaxed);
+    WAITING.fetch_add(counts(asked.pass.hash), Relaxed);
     let mut queue = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
     queue.push(asked);
     if !AT_WORK.swap(true, AcqRel) && std::thread::Builder::new().name("vipt-maps".into()).spawn(work).is_err() {
@@ -90,9 +111,9 @@ fn work() {
                     settle(&a, have);
                 }
                 None => {
-                    UNKNOWN.fetch_add(1, Relaxed);
-                    WAITING.fetch_sub(1, Relaxed);
-                    tracing::warn!(hash = a.pass.hash, layout = format!("{:016x}", a.layout), program = format!("{:016x}", a.program), "a pass of the title's is numbered in a way that could not be learned: the light stays the title's");
+                    lacks(a.pass.hash);
+                    WAITING.fetch_sub(counts(a.pass.hash), Relaxed);
+                    tracing::warn!(hash = a.pass.hash, layout = format!("{:016x}", a.layout), program = format!("{:016x}", a.program), needed = counts(a.pass.hash) != 0, "a pass of the title's is numbered in a way that could not be learned: where it is needed the light stays the title's");
                 }
             }
         }
@@ -103,7 +124,7 @@ fn settle(a: &Asked, have: Entries) {
     if let Err(why) = crate::root::again(a.pipeline, a.pass, a.program) {
         tracing::warn!(hash = a.pass.hash, "a pass of the title's {why}");
     }
-    WAITING.fetch_sub(1, Relaxed);
+    WAITING.fetch_sub(counts(a.pass.hash), Relaxed);
 }
 
 // ------------------------------------------------------------ where they are

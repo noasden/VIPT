@@ -63,6 +63,10 @@ pub struct State {
     pub part: Part,
     /// For its drawing: only what lamps are drawn with.
     pub draw: crate::drawn::Draw,
+    /// What the title's pass had that ours went behind last, until the title goes on ([`once_more`]).
+    held: Option<Box<State>>,
+    /// Since then the host has set views of its own, for a pass of its own.
+    own: bool,
 }
 impl State {
     const fn new() -> Self {
@@ -81,6 +85,8 @@ impl State {
             lost: false,
             part: Part::None,
             draw: crate::drawn::Draw::NONE,
+            held: None,
+            own: false,
         }
     }
     /// The list was reset: it holds nothing but this pipeline.
@@ -91,6 +97,7 @@ impl State {
         self.heaps = [0; 2];
         self.root = 0;
         self.lost = false;
+        self.held = None;
         self.draw = crate::drawn::Draw::NONE;
         self.clear();
         self.pipeline(pipeline);
@@ -104,10 +111,30 @@ impl State {
             }
             self.part = Part::None;
         }
+        if !self.own && self.held.as_ref().is_some_and(|h| h.pipeline != pipeline) && !crate::root::nameless(pipeline) {
+            self.held = None; // the title goes on
+        }
         if self.pipeline != pipeline || self.pass.is_none() {
             self.pipeline = pipeline;
             self.pass = crate::root::pass(pipeline);
         }
+    }
+    /// The host set the heaps of views: some of its own, or the title's again, that goes on then.
+    #[inline]
+    pub fn set_heaps(&mut self, heaps: [usize; 2]) {
+        self.heaps = heaps;
+        if let Some(held) = &self.held {
+            self.own = !heaps.iter().any(|h| *h != 0 && held.heaps.contains(h));
+            if !self.own {
+                self.held = None;
+            }
+        }
+    }
+    /// Ours went behind the title's pass, and the host may yet write over them: all that pass had is kept.
+    pub fn hold(&mut self) {
+        let State { serial, compute, heaps, root, pipeline, pass, kinds, values, many, words, groups, .. } = *self;
+        self.held = Some(Box::new(State { serial, compute, heaps, root, pipeline, pass, kinds, values, many, words, groups, ..State::new() }));
+        self.own = false;
     }
     fn clear(&mut self) {
         self.kinds[..self.many].fill(Kind::None);
@@ -179,6 +206,16 @@ impl State {
     }
     pub fn whole(&self) -> bool {
         !self.lost && self.root != 0
+    }
+    /// The heaps of views again.
+    /// # Safety
+    /// They are what the host itself set on this list.
+    unsafe fn give_heaps(&self, l: &ID3D12GraphicsCommandList) {
+        // SAFETY: the caller's; the host keeps them for the list.
+        unsafe {
+            let heaps: Vec<_> = self.heaps.iter().filter(|h| **h != 0).map(|&h| Some((*borrow::<ID3D12DescriptorHeap>(h)).clone())).collect();
+            l.SetDescriptorHeaps(&heaps);
+        }
     }
     /// All arguments again, on the root signature that is set now.
     /// # Safety
@@ -315,6 +352,8 @@ pub struct List<'a> {
     pub state: &'a State,
     /// Another root signature, or only another pipeline, is set now.
     changed: Cell<Changed>,
+    /// What went in goes in once more if the host writes over it.
+    pub again: Cell<bool>,
     _ours: Ours,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -329,7 +368,7 @@ impl<'a> List<'a> {
     /// `list` is open and recorded by this thread; `state` is its own.
     pub unsafe fn new(list: This, state: &'a State) -> Self {
         // SAFETY: the caller's; no reference is taken or given back.
-        List { list: unsafe { borrow(list as usize) }, state, changed: Cell::new(Changed::No), _ours: Ours::begin() }
+        List { list: unsafe { borrow(list as usize) }, state, changed: Cell::new(Changed::No), again: Cell::new(false), _ours: Ours::begin() }
     }
     /// One number for each time the list is recorded.
     pub fn id(&self) -> u64 {
@@ -374,6 +413,29 @@ impl<'a> List<'a> {
 impl Drop for List<'_> {
     fn drop(&mut self) {
         self.restore();
+    }
+}
+/// After a dispatch that is no pass of the title's we know: where it is one of the host's own behind one that ours went
+/// behind, `go` records ours again with what the title's had. The host's is left out by the card where the title's had
+/// nothing to do, and ours with it: this comes between the same two calls of the host's that say so.
+/// # Safety
+/// `list` is open and recorded by this thread; `now` is its own.
+pub unsafe fn once_more(list: This, now: &mut State, go: impl FnOnce(&List, &'static Pass)) {
+    if !std::mem::replace(&mut now.own, false) || !now.whole() {
+        return;
+    }
+    let Some((held, pass)) = now.held.as_deref().and_then(|h| Some((h, h.pass?))) else { return };
+    // SAFETY: the caller's; all of it was set on this list by the host itself, which is told of nothing and finds it as
+    // it was.
+    unsafe {
+        let _ours = Ours::begin();
+        let l = borrow::<ID3D12GraphicsCommandList>(list as usize);
+        held.give_heaps(&l);
+        go(&List::new(list, held), pass);
+        now.give_heaps(&l);
+        l.SetComputeRootSignature(&*borrow::<ID3D12RootSignature>(now.root));
+        now.give(&l);
+        l.SetPipelineState(&*borrow::<ID3D12PipelineState>(now.pipeline));
     }
 }
 
@@ -436,6 +498,39 @@ mod tests {
         assert_eq!(s.part, Part::More(3, 7));
         s.pipeline(0x4000);
         assert_eq!(s.part, Part::None);
+    }
+
+    #[test]
+    fn what_ours_went_behind_is_held_until_the_title_goes_on() {
+        let mut s = State::new();
+        s.begin(false, 0x100);
+        s.set_heaps([0xa0, 0xb0]);
+        s.root(0x1000);
+        s.constants(0, &[1, 2, 3], 4);
+        s.set(2, Kind::Uav, 0xabc);
+        s.hold();
+        // The host's own: other views, another root signature.
+        s.set_heaps([0xc0, 0]);
+        s.root(0x2000);
+        s.set(2, Kind::Table, 7);
+        s.pipeline(0x200);
+        assert!(s.own);
+        let held = s.held.as_ref().unwrap();
+        assert_eq!((held.heaps, held.root, held.pipeline, held.serial), ([0xa0, 0xb0], 0x1000, 0x100, s.serial));
+        assert_eq!((held.argument(2, Kind::Uav), &held.words_of(0).unwrap()[4..7]), (Some(0xabc), &[1, 2, 3][..]));
+        // The title's views again.
+        s.set_heaps([0xa0, 0xb0]);
+        assert!(s.held.is_none() && !s.own);
+        // No pass of the host's came: the title goes on with its next.
+        s.pipeline(0x100);
+        s.hold();
+        s.pipeline(0x100);
+        assert!(s.held.is_some());
+        s.pipeline(0x300);
+        assert!(s.held.is_none());
+        s.hold();
+        s.begin(false, 0);
+        assert!(s.held.is_none());
     }
 
     #[test]

@@ -62,9 +62,11 @@ instead putWaves putWaves -DWAVES
 instead putGleam putGleam -DGLEAM -DTABLES
 instead putGleam putGleamB -DGLEAM -DBLUR
 instead putGleam putGleamG -DGLEAM -DGIVEN
+instead putGleam putGleamR -DGLEAM -DTABLES -DRAW
 instead wideCone wideCone -DCONE
 instead noProbes noProbes -DPROBES
 instead noTiles noTiles -DTILES
+instead gleamForm gleamForm -DFORM
 instead lampsSame lampsSame -DSAME
 instead lampsNone lampsNone -DLAMPS -DTABLES
 instead lampsKnown lampsKnown -DLAMPS -DTABLES
@@ -86,6 +88,9 @@ glass glassMix glassMix
 pane waterBegin waterBegin -DWATER
 pane waterInputs waterInputs -DWATER
 pane waterPut waterPut -DPUT -DWATER
+pane waterFacing waterFacing -DWATER -DRAW
+pane waterInputs waterInputsR -DWATER -DRAW
+pane waterPut waterPutR -DPUT -DWATER -DRAW
 glass waterFind waterFind -DWATER
 glass waterTally waterTally -DWATER
 glass waterTrace waterTrace -DWATER

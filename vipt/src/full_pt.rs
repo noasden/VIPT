@@ -103,7 +103,8 @@ fn covered(size: Option<[u32; 2]>, fit: bool) -> (u32, u32) {
         *last = (size, 1);
         tracing::info!(?size, groups = ?cover(size), fit, dlss = ?crate::ngx::sizes(), "PT full: picture");
     }
-    if last.1 == STANDS {
+    // (Not only once: `enlarge` may have written down a larger one meanwhile, for a picture that is gone again.)
+    if last.1 >= STANDS {
         remember();
     }
     if fit { cover(size) } else { full() }
@@ -196,6 +197,50 @@ const PANE_TILES: &str = "a14c1da4be7b9837";
 const PANES: &str = "34992f2b65a789a5";
 /// The last pass over what its water mirrors (`CS_TemporalResolve2_Water`).
 const WATERS: &str = "9a33a94e28209a2f";
+/// The title's programs in place of those three where the host hands its reflections on as they were traced ("raw" in
+/// its settings, and "Max Ray Tracing"): they put them into the same pictures. No blur comes after them.
+const RAW_GLEAM: &str = "4031c6c05fa7ec48";
+const RAW_PANES: &str = "1069ceb574bc92ca";
+const RAW_WATERS: &str = "441c0b3940ddfa2d";
+/// Where it readies the water's rays, the second with a look at the picture first. Which way the water faces is read
+/// there, and not by `RAW_WATERS`.
+const SEAS: &str = "049459e0c78e0d50";
+const SEAS_SCREEN: &str = "11276d0c8bbe180a";
+/// Passes that are there or not by the host's settings. One that is not understood takes no light away (`maps.rs`):
+/// every build has them made at its start, whether it runs them or not.
+pub(crate) const RAW: [&str; 5] = [RAW_GLEAM, RAW_PANES, RAW_WATERS, SEAS, SEAS_SCREEN];
+/// The frame, counted from 1, in which one of the first three was there last.
+static RAW_LAST: AtomicU64 = AtomicU64::new(0);
+/// Whether they are what the title runs now. What `SEAS` shows is kept for them alone.
+fn raw_now() -> bool {
+    let last = RAW_LAST.load(Relaxed);
+    last != 0 && FRAMES.load(Relaxed).saturating_sub(last) < 8
+}
+/// Ours that goes right behind one of them.
+fn raw_put(s: &crate::host::Stage) -> Option<(&'static str, Built)> {
+    let given = |all: [u32; 2]| all.iter().all(|u| s.promoted_table_uavs.contains(u));
+    match s.shader.hash.as_str() {
+        RAW_GLEAM if given([3, 4]) => Some(("putGleamG", built!("putGleamG"))),
+        RAW_GLEAM => Some(("putGleamR", built!("putGleamR"))),
+        RAW_PANES if !s.sizes => Some(("glassPutG", built!("glassPutG"))),
+        RAW_PANES => Some(("glassPut", built!("glassPut"))),
+        RAW_WATERS if given([0, 1]) => Some(("waterPutR", built!("waterPutR"))),
+        _ => None,
+    }
+}
+/// How often the title has listed its tiles that mirror (once a frame, where it has mirrors at all) since ours last had
+/// a place to go in: one of the title's passes that they hang on was there, and ours can be made for it. A host may
+/// hand the reflections on by passes we do not know.
+static NO_PLACE: AtomicU32 = AtomicU32::new(0);
+/// So many frames without, and the mirrors are the title's: with its own left out and ours not taken, what an earlier
+/// frame left there would stay, and slide over the picture as the camera turns. Frames in which the title has no
+/// mirrors, as in a menu or a map, count for nothing.
+const PLACE_WAIT: u32 = 60;
+/// Whether the light is ours and the mirrors are the title's all the same, for want of a place.
+pub(crate) fn unplaced() -> bool {
+    let whole = WHOLE.load(Relaxed);
+    whole & 1 != 0 && whole & 4 == 0 && CONTROL.lock().unwrap_or_else(|e| e.into_inner()).mirrors
+}
 /// What this frame's light is made of: 1 paths on every pixel, 2 the lamps
 /// too, 4 mirrors too, 8 with what glows. 0 none: the picture is the title's.
 static WHOLE: AtomicU32 = AtomicU32::new(0);
@@ -224,24 +269,33 @@ pub(crate) fn quick() -> Option<f32> {
 pub(crate) fn mirrored() -> Option<&'static ID3D12Resource> {
     if enabled() && WHOLE.load(Relaxed) & 4 != 0 { world().map(|w| &w.buffer) } else { None }
 }
+/// When the title last came to gather its light (`ngx::clock`): it does so in every picture of its world.
+static GATHERED: AtomicU64 = AtomicU64::new(0);
 /// Ray Reconstruction made a picture in this run.
 static DENOISED: AtomicBool = AtomicBool::new(false);
 /// Why the light cannot be ours in this frame, though it is asked for: our
 /// paths are only a picture once Ray Reconstruction cleaned them, and there is
 /// room for so many pixels.
 fn hindered() -> Option<&'static str> {
-    if crate::ngx::upscaler() != crate::ngx::DLSS {
-        Some("Needs DLSS: set Upscaler to DLSS")
-    } else if let Some(why) = cramped() {
-        Some(why)
+    // (First what no setting changes: a build whose gather itself could not be taken never comes to the next line.)
+    if crate::watch::native() {
+        Some("Choose the Classic or Legacy renderer: VIPT does not work in Native")
     } else if let Some(why) = crate::maps::hinder() {
         Some(why)
-    } else if REFUSED.load(Relaxed) {
-        Some("The graphics card refused a step: update its driver")
-    } else if OWN.load(Relaxed).is_null() {
-        Some("Getting its shaders ready: longer the first time")
+    // (Asked by the menu before a game is loaded, or over the map: what makes such a picture says nothing of the settings.)
+    } else if !crate::ngx::recent(GATHERED.load(Relaxed)) {
+        Some("Waiting for the game: no picture to light yet")
+    } else if crate::ngx::upscaler() != crate::ngx::DLSS {
+        Some("Needs DLSS: choose it as the upscaler")
     } else if !crate::ngx::denoises() {
         Some(if DENOISED.load(Relaxed) { "Ray Reconstruction stopped: turned off, or video memory is full" } else { "Needs Ray Reconstruction: turn it on beside DLSS" })
+    } else if let Some(why) = cramped() {
+        // (Last of those that ask something of the player: what it makes takes a minute and much memory, for nothing
+        // where one of the others stands.)
+        Some(why)
+    } else if OWN.load(Relaxed).is_null() {
+        let since = first_since();
+        Some(if REFUSED.load(Relaxed) { "The graphics card refused a step: F4 twice to retry, or update its driver" } else { first_making(since) })
     } else {
         DENOISED.store(true, Relaxed);
         None
@@ -276,7 +330,9 @@ fn world() -> Option<&'static World> {
     static FIRST: std::sync::Once = std::sync::Once::new();
     if WORLD.load(Acquire).is_null() {
         FIRST.call_once(|| {
-            if let Some(made) = World::new(remembered()) {
+            let level = remembered();
+            // (Where a large one has no room the smallest may: `cramped` then says what a larger picture lacks.)
+            if let Some(made) = World::new(level).or_else(|| if level > 0 { World::new(0) } else { None }) {
                 WORLD.store(Box::into_raw(Box::new(made)), Release);
             }
         });
@@ -293,24 +349,98 @@ fn level_for(asked: u64) -> Option<usize> {
 fn picture() -> Option<u64> {
     crate::ngx::sizes().map(|[w, h, ..]| pixels([w, h]))
 }
+/// Larger memory is being made, or what was there before it is not free yet: one at a time.
+static MAKING: AtomicBool = AtomicBool::new(false);
+/// Since when, for a driver that never comes back from it.
+static MAKING_SINCE: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+/// So long no single program ever took (`code` starts the clock again for each).
+const MAKING_LONG: std::time::Duration = std::time::Duration::from_secs(300);
+/// What the player is told meanwhile.
+fn making(since: Option<std::time::Duration>) -> &'static str {
+    if since.is_some_and(|long| long > MAKING_LONG) {
+        "This takes too long: pick a lower DLSS mode, or restart the game to retry"
+    } else {
+        "Getting ready for this picture size: a minute or two the first time"
+    }
+}
+/// Since when the first passes are being made (`make_first`).
+static FIRST_SINCE: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+/// How long they have been waited for. A driver stuck in the programs of a larger size would be waited for at every start:
+/// the next begins with the least.
+fn first_since() -> Option<std::time::Duration> {
+    let since = FIRST_SINCE.lock().unwrap_or_else(|e| e.into_inner()).map(|t| t.elapsed());
+    if since.is_some_and(|long| long > MAKING_LONG) {
+        remember_level(0);
+    }
+    since
+}
+/// The same for those: there is no lower size to go back to while they are made.
+fn first_making(since: Option<std::time::Duration>) -> &'static str {
+    if since.is_some_and(|long| long > MAKING_LONG) {
+        "Its shaders take too long: restart the game, or update the graphics driver"
+    } else {
+        "Getting its shaders ready: longer the first time"
+    }
+}
+/// Which of [`SIZES`] could not be made last, and why. What there was before goes on for the pictures it holds; that one
+/// is tried again after a picture that fits, or when path tracing is turned on again (`again`).
+static FAILED: Mutex<Option<(usize, &'static str)>> = Mutex::new(None);
 /// Why the picture is too large for the memory there is, if it is. What is larger is made beside the game; until
 /// then its own light stays.
 fn cramped() -> Option<&'static str> {
-    let now = world()?.level;
-    let level = match room(picture()?, memory()) {
-        Ok(level) if level <= now => return None,
+    let asked = picture()?;
+    let now = world().map(|w| w.level);
+    let level = match room(asked, memory()) {
+        Ok(level) if now.is_some_and(|now| level <= now) => {
+            *FAILED.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            return None;
+        }
         Ok(level) => level,
         Err(why) => return Some(why),
     };
-    static ASKED: AtomicUsize = AtomicUsize::new(0);
-    if ASKED.fetch_max(level, Relaxed) < level {
-        let made = std::thread::Builder::new().name("pt-enlarge".into()).spawn(move || enlarge(level));
-        if let Err(e) = made {
-            REFUSED.store(true, Relaxed);
-            tracing::warn!(%e, "PT full: no larger memory");
+    let last = *FAILED.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, why)) = last.filter(|(of, _)| *of == level) {
+        return Some(why);
+    }
+    // (While another is being made this comes by in every frame: what the picture takes by then is asked for then.)
+    if !MAKING.swap(true, AcqRel) {
+        *MAKING_SINCE.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::time::Instant::now());
+        let make = move || {
+            if let Err(why) = enlarge(level) {
+                failed(level, why);
+            }
+            MAKING.store(false, Release);
+        };
+        if let Err(e) = std::thread::Builder::new().name("pt-enlarge".into()).spawn(make) {
+            tracing::warn!(%e, "PT full: no thread for a larger memory");
+            failed(level, "Windows gave no thread for it: F4 twice to retry");
+            MAKING.store(false, Release);
         }
     }
-    Some("Making room for a larger picture: a moment")
+    let since = MAKING_SINCE.lock().unwrap_or_else(|e| e.into_inner()).map(|t| t.elapsed());
+    if since.is_some_and(|long| long > MAKING_LONG) {
+        // (Begun with this size, the next start would have none at all where the driver never comes back from it.)
+        remember_level(now.unwrap_or(0));
+    }
+    Some(making(since))
+}
+fn failed(level: usize, why: &'static str) {
+    *FAILED.lock().unwrap_or_else(|e| e.into_inner()) = Some((level, why));
+    // The next start begins with what this one has.
+    remember_level(world().map_or(0, |w| w.level));
+    tracing::warn!(level, why, "PT full: no larger memory");
+}
+/// Path tracing was turned on: what was refused before gets another try.
+fn again() {
+    if !enabled() {
+        return;
+    }
+    *FAILED.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    if REFUSED.swap(false, Relaxed) && OWN.load(Relaxed).is_null() {
+        make_first();
+    }
+    // (With no memory at all no frame comes to ask for it.)
+    let _ = hindered();
 }
 /// What a card needs for more than [`MODEST`] pixels: 12 GB, of which a little less can be had. With less, ours and all
 /// that the game holds for such a picture would go back and forth.
@@ -333,16 +463,31 @@ fn room(asked: u64, memory: u64) -> Result<usize, &'static str> {
     }
 }
 /// Our passes and their memory once more, for a larger picture. `hindered` keeps ours out of the frames until then.
-fn enlarge(level: usize) {
+fn enlarge(level: usize) -> Result<(), &'static str> {
+    // (Asked for while the one that made it was just done.)
+    if world().is_some_and(|w| w.level >= level) {
+        return Ok(());
+    }
     let start = std::time::Instant::now();
-    let (Some(passes), Some(memory)) = (make_own(level), World::new(level)) else {
-        REFUSED.store(true, Relaxed);
-        return;
-    };
+    // Now already: this takes longer than some wait, and the next start need not begin with too little again.
+    remember();
+    tracing::info!(level, pixels = SIZES[level], "PT full: a larger picture, passes and memory are made for it");
+    // (To see what becomes of a refusal: a file of that name beside the folder `shaders`.)
+    if dev() && folder().is_some_and(|f| f.join("refuse.txt").exists()) {
+        return Err("Refused by refuse.txt: F4 twice to retry");
+    }
+    let passes = make_own(level).ok_or("A step was refused at this picture size: F4 twice to retry, or update the driver")?;
+    // The picture may be another by now. What it lacks then `cramped` asks for next; memory for nobody is not taken.
+    if picture().and_then(level_for) != Some(level) {
+        return Ok(());
+    }
+    let memory = World::new(level).ok_or("No video memory for this picture size: lower the DLSS mode, or F4 twice to retry")?;
     // (`prepare` may still be at the first ones: it leaves these. What is recorded between the two goes without
     // ours: `together`.)
     OWN.store(Box::into_raw(Box::new(passes)), Release);
     let old = WORLD.swap(Box::into_raw(Box::new(memory)), AcqRel);
+    // (What still has to be waited for below is not what takes long.)
+    *MAKING_SINCE.lock().unwrap_or_else(|e| e.into_inner()) = None;
     remember();
     tracing::info!(level, pixels = SIZES[level], bytes = size_for(SIZES[level]), ms = start.elapsed().as_millis() as u64, "PT full: memory for a larger picture");
     if !old.is_null() {
@@ -356,6 +501,7 @@ fn enlarge(level: usize) {
         // SAFETY: it came from `Box::into_raw`, and nobody can get at it any more.
         drop(unsafe { Box::from_raw(old) });
     }
+    Ok(())
 }
 /// Our own passes with the memory they are for.
 fn together() -> Option<(&'static Own, &'static World)> {
@@ -364,15 +510,29 @@ fn together() -> Option<(&'static Own, &'static World)> {
 }
 /// The next start begins with the memory that this picture needs.
 fn remember() {
+    if let Some(level) = picture().and_then(level_for) {
+        remember_level(level);
+    }
+}
+fn remember_level(level: usize) {
     static LAST: AtomicUsize = AtomicUsize::new(usize::MAX);
-    let (Some(folder), Some(level)) = (folder(), picture().and_then(level_for)) else { return };
+    let Some(folder) = folder() else { return };
     if LAST.swap(level, Relaxed) != level {
         let _ = std::fs::write(folder.join("size.txt"), level.to_string());
     }
 }
 fn remembered() -> usize {
-    let last = folder().and_then(|f| std::fs::read_to_string(f.join("size.txt")).ok());
-    first_level(last.as_deref(), largest())
+    match folder().and_then(|f| std::fs::read_to_string(f.join("size.txt")).ok()) {
+        Some(last) => first_level(Some(&last), largest()),
+        None => crate::window::screen().map_or(0, |screen| first_guess(screen, memory())),
+    }
+}
+/// The very first start knows no picture yet. On a wide screen (3440 x 1440) DLSS Quality takes the second of [`SIZES`]:
+/// begun with the first, ours are all made twice, the second time while the player waits for them. Only on a card with
+/// memory to spare: with a lower mode the first would have done until the next start.
+fn first_guess(screen: [u32; 2], memory: u64) -> usize {
+    let quality = screen.map(|n| (n * 2).div_ceil(3));
+    usize::from(memory >= AMPLE && room(pixels(quality), memory) == Ok(1))
 }
 /// What to begin with, by what the last run left: another card may have been in this PC, or the file came from another PC.
 fn first_level(last: Option<&str>, largest: usize) -> usize {
@@ -595,6 +755,12 @@ impl Control {
     }
 }
 static CONTROL: Mutex<Control> = Mutex::new(Control::START);
+/// What was set in the last run, before there is a picture: the menu already shows it and changes it.
+pub fn last_time() {
+    if let Some(text) = folder().and_then(|d| std::fs::read_to_string(d.join(crate::SETTINGS)).ok()) {
+        CONTROL.lock().unwrap_or_else(|e| e.into_inner()).read(&text);
+    }
+}
 /// F4 turns ours on and off, F2 shows both halves. VODKA has F5 to F11, Tequila F3 as well.
 fn control(frame: u64) -> Control {
     static TEXT: Mutex<String> = Mutex::new(String::new());
@@ -631,8 +797,10 @@ pub(crate) fn swap_scene(hash: &str, title: Option<u64>) -> Option<u64> {
     let near = SCENE1.load(Relaxed);
     let c = *CONTROL.lock().unwrap_or_else(|e| e.into_inner());
     // Where the paths have the lamps, the few the title keeps (those of
-    // vehicles) are shaded as it means them to be.
-    if c.on && c.lamps && near != 0 && WHOLE.load(Relaxed) & 2 == 0 { Some(near) } else { title }
+    // vehicles) are shaded as it means them to be. So are all of them while
+    // nothing is ours: held back or still waiting, the picture is the title's.
+    let whole = WHOLE.load(Relaxed);
+    if c.on && c.lamps && near != 0 && whole != 0 && whole & 2 == 0 { Some(near) } else { title }
 }
 pub(crate) fn note_scene(hash: &str, view: u32, title: Option<u64>) {
     if enabled() && census() {
@@ -654,6 +822,12 @@ fn dev() -> bool {
     *ON.get_or_init(|| folder().is_some_and(|d| d.join("shaders").is_dir()))
 }
 fn code(name: &str, built: Built, level: usize) -> Cow<'static, [u8]> {
+    // Whatever is being made got as far as this one.
+    for since in [&FIRST_SINCE, &MAKING_SINCE] {
+        if let Some(at) = since.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            *at = std::time::Instant::now();
+        }
+    }
     if dev()
         && level == 0
         && let Some(read) = folder().and_then(|d| std::fs::read(d.join("shaders").join(format!("{name}.dxil"))).ok())
@@ -704,15 +878,20 @@ fn on_root(p: &HostPipeline, name: &'static str, code: Built, level: usize) -> O
     }
     let start = std::time::Instant::now();
     let (from, code) = p.stages[0].numbers.then(|| by_number(name)).flatten().unwrap_or((name, code));
-    let state = compute(&p.root, &self::code(from, code, level))
-        .map_err(|e| tracing::warn!(name, hash = %p.stages[0].shader.hash, %e, "PT full: pipeline refused"))
+    let read = self::code(from, code, level);
+    let state = compute(&p.root, &read)
+        .map_err(|e| {
+            // Registers named here: the build does not hand them to this pass. None: the card's own reason.
+            let lacking = crate::root::lacking(p.stages[0].params, &read);
+            tracing::warn!(name, hash = %p.stages[0].shader.hash, %e, ?lacking, switched_off = ?crate::maps::switched_off(), "PT full: pipeline refused");
+        })
         .ok();
     if state.is_some() {
         tracing::info!(name, hash = %p.stages[0].shader.hash, ms = start.elapsed().as_millis() as u64, "PT full: pipeline ready");
     }
     // (Without those only the play of waves on hulls is missing, or the lamps far off.)
     if state.is_none() && name != "putWaves" && name != "farLamps" {
-        crate::maps::lacks();
+        crate::maps::lacks(&p.stages[0].shader.hash);
     }
     made.push((p.root.clone(), name, level, state.clone()));
     state
@@ -874,6 +1053,7 @@ struct Panes {
 }
 /// What `prepare` made, or what `reload` last did (`dev`).
 static OWN: AtomicPtr<Own> = AtomicPtr::new(std::ptr::null_mut());
+/// The first of them were refused (those for a larger picture: `FAILED`).
 static REFUSED: AtomicBool = AtomicBool::new(false);
 /// Our passes; none while they are being made: the title's own light stays until
 /// they are all there.
@@ -887,26 +1067,27 @@ fn own() -> Option<&'static Own> {
 /// itself when one frame lasts that long.
 pub(crate) fn prepare() {
     static ONCE: std::sync::Once = std::sync::Once::new();
-    if !enabled() {
-        return;
+    if enabled() {
+        ONCE.call_once(make_first);
     }
-    ONCE.call_once(|| {
-        let make = || {
-            let start = std::time::Instant::now();
-            let Some(made) = make_own(level()) else {
-                REFUSED.store(true, Relaxed);
-                return;
-            };
-            let made = Box::into_raw(Box::new(made));
-            // (Those of `reload` are newer. Either stays: nothing here is freed.)
-            let _ = OWN.compare_exchange(std::ptr::null_mut(), made, Release, Relaxed);
-            tracing::info!(ms = start.elapsed().as_millis() as u64, "PT full: passes ready");
-        };
-        if let Err(e) = std::thread::Builder::new().name("pt-prepare".into()).spawn(make) {
+}
+fn make_first() {
+    let make = || {
+        let start = std::time::Instant::now();
+        *FIRST_SINCE.lock().unwrap_or_else(|e| e.into_inner()) = Some(start);
+        let Some(made) = make_own(level()) else {
             REFUSED.store(true, Relaxed);
-            tracing::warn!(%e, "PT full: own pipelines refused");
-        }
-    });
+            return;
+        };
+        let made = Box::into_raw(Box::new(made));
+        // (Those of `reload` and `enlarge` are newer. Either stays: nothing here is freed.)
+        let _ = OWN.compare_exchange(std::ptr::null_mut(), made, Release, Relaxed);
+        tracing::info!(ms = start.elapsed().as_millis() as u64, "PT full: passes ready");
+    };
+    if let Err(e) = std::thread::Builder::new().name("pt-prepare".into()).spawn(make) {
+        REFUSED.store(true, Relaxed);
+        tracing::warn!(%e, "PT full: own pipelines refused");
+    }
 }
 fn make_own(level: usize) -> Option<Own> {
     let make = || -> windows::core::Result<Own> {
@@ -1052,6 +1233,12 @@ pub(crate) fn before(list: &HostList, p: &HostPipeline, size: Option<[u32; 2]>, 
     if census() {
         note_order(|| format!("{} {hash}{}", list.id(), if list.compute { " compute" } else { "" }));
     }
+    if matches!(hash, GATHER_A | GATHER_B) {
+        GATHERED.store(crate::ngx::clock(), Relaxed);
+    }
+    if matches!(hash, RAW_GLEAM | RAW_PANES | RAW_WATERS) {
+        RAW_LAST.store(FRAMES.load(Relaxed) + 1, Relaxed);
+    }
     let Some(param) = s.pt_world else { return false };
     let Some(w) = world() else { return false };
     let run = |jobs: &[(&'static str, Built, [u32; 3])]| -> bool {
@@ -1113,8 +1300,8 @@ pub(crate) fn before(list: &HostList, p: &HostPipeline, size: Option<[u32; 2]>, 
             false
         }
         LAMP_TILES | GLEAM_FILTER | GLEAM_BLUR | CONES | PROBES | TILES | HAZE | MATTER | MOTION => false,
-        PANE_TILES => false,
-        PANES => {
+        PANE_TILES | RAW_GLEAM | SEAS | SEAS_SCREEN => false,
+        PANES | RAW_PANES => {
             PANES_DONE.store(0, Relaxed);
             if WHOLE.load(Relaxed) & 4 == 0 || GLASS.load(Relaxed) == 0 {
                 return false;
@@ -1124,7 +1311,7 @@ pub(crate) fn before(list: &HostList, p: &HostPipeline, size: Option<[u32; 2]>, 
             let inputs: (_, Built) = if p.stages[0].sizes { ("glassInputs", built!("glassInputs")) } else { ("glassInputsG", built!("glassInputsG")) };
             run(&[(inputs.0, inputs.1, [x, y, 1])]) && panes(list, shifts, 0, (x, y))
         }
-        WATERS => {
+        WATERS | RAW_WATERS => {
             WATERS_DONE.store(0, Relaxed);
             let how = WATER.load(Relaxed);
             if WHOLE.load(Relaxed) & 4 == 0 || how == 0 {
@@ -1132,10 +1319,8 @@ pub(crate) fn before(list: &HostList, p: &HostPipeline, size: Option<[u32; 2]>, 
             }
             let Some(shifts) = shifts() else { return false };
             let (x, y) = steady();
-            run(&[
-                ("waterBegin", built!("waterBegin"), [1, 1, 1]),
-                ("waterInputs", built!("waterInputs"), [x, y, 1]),
-            ]) && panes(list, shifts, how, (x, y))
+            let inputs: (_, Built) = if hash == WATERS { ("waterInputs", built!("waterInputs")) } else { ("waterInputsR", built!("waterInputsR")) };
+            run(&[("waterBegin", built!("waterBegin"), [1, 1, 1]), (inputs.0, inputs.1, [x, y, 1])]) && panes(list, shifts, how, (x, y))
         }
         SUN_FIRST => sun(list, shifts, run),
         GATHER_A | GATHER_B => gather(list, p, w, size, shifts, run),
@@ -1201,7 +1386,7 @@ fn sun(
 ) -> bool {
     SUN_LIST.store(0, Relaxed);
     let c = *CONTROL.lock().unwrap_or_else(|e| e.into_inner());
-    if WHOLE.load(Relaxed) == 0 || !c.on || c.sun <= 0.0 {
+    if WHOLE.load(Relaxed) == 0 || !c.on {
         return false;
     }
     let Some(shifts) = shifts() else { return false };
@@ -1218,9 +1403,6 @@ fn sun_over(list: &HostList) -> bool {
         return false;
     }
     let c = *CONTROL.lock().unwrap_or_else(|e| e.into_inner());
-    if c.sun <= 0.0 {
-        return false;
-    }
     let (Some((own, w)), Some((at, second))) = (together(), scenes(list)) else { return false };
     list.note_gpu_work();
     barrier(list);
@@ -1234,10 +1416,13 @@ fn sun_over(list: &HostList) -> bool {
         l.SetPipelineState(&own.sun_trace);
         l.Dispatch(x, y, 1);
         l.ResourceBarrier(&[everything()]);
-        crate::clock::mark(l, "sunCompose");
-        l.SetPipelineState(&own.sun_compose);
-        l.Dispatch(x, y, 1);
-        l.ResourceBarrier(&[everything()]);
+        // (With the game's shadows alone the first only takes down where they are.)
+        if c.sun > 0.0 {
+            crate::clock::mark(l, "sunCompose");
+            l.SetPipelineState(&own.sun_compose);
+            l.Dispatch(x, y, 1);
+            l.ResourceBarrier(&[everything()]);
+        }
         crate::clock::stop(l);
     }
     static ONCE: std::sync::Once = std::sync::Once::new();
@@ -1313,6 +1498,20 @@ unsafe fn pane_passes(l: &ID3D12GraphicsCommandList, own: &Own, g: &Panes, wet: 
     }
 }
 
+/// The frame goes without ours for want of something. Said once for each, so that a player's log tells why.
+/// None of the title's own light is taken out of it then: it did stay out, and that frame was dark.
+#[cold]
+fn lacking(what: &'static str) -> bool {
+    WHOLE.store(0, Relaxed);
+    CUT.store(0, Relaxed);
+    static SAID: Mutex<Vec<&str>> = Mutex::new(Vec::new());
+    let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
+    if !said.contains(&what) {
+        said.push(what);
+        tracing::info!(what, "PT full: a frame without ours, for want of");
+    }
+    false
+}
 fn gather(
     list: &HostList,
     p: &HostPipeline,
@@ -1332,12 +1531,19 @@ fn gather(
     if census() {
         census_frame(frame);
     }
-    let (Some(own), Some(shifts), Some(host)) = (own().filter(|own| own.level == w.level), shifts(), crate::host::host()) else { return false };
-    let Some((at, near)) = self::scenes(list) else { return false };
+    let Some(own) = own().filter(|own| own.level == w.level) else {
+        if OWN.load(Relaxed).is_null() {
+            first_since();
+        }
+        return lacking("its own passes, for this memory");
+    };
+    let (Some(shifts), Some(host)) = (shifts(), crate::host::host()) else { return lacking("the shifts of the title's views") };
+    let Some((at, near)) = self::scenes(list) else { return lacking("the title's top level") };
     let second = p.stages[0].shader.hash == GATHER_B;
-    let whole = whole(&c);
+    let placed = NO_PLACE.load(Relaxed) < PLACE_WAIT;
+    let whole = if placed { whole(&c) } else { whole(&c) & !4 };
     if WHOLE.swap(whole, Relaxed) != whole {
-        tracing::info!(whole, "PT full: way");
+        tracing::info!(whole, placed, "PT full: way");
     }
     let cut = cut(&c, whole);
     if CUT.swap(cut, Relaxed) != cut {
@@ -1538,6 +1744,18 @@ pub(crate) fn after(list: &HostList, p: &HostPipeline) -> bool {
     let glass = if hash == PANE_TILES { GLASS.load(Relaxed) } else { 0 };
     let (x, y) = steady();
     let every = [x, y, 1];
+    let goes_in = |(name, code): (&'static str, Built)| world().is_some_and(|w| on_root(p, name, code, w.level).is_some());
+    if hash == TILES {
+        NO_PLACE.fetch_add(1, Relaxed);
+    } else if matches!(hash, GLEAM_FILTER | GLEAM_BLUR) || hash == RAW_GLEAM && raw_put(s).is_some_and(goes_in) {
+        NO_PLACE.store(0, Relaxed);
+    }
+    let raw = match hash {
+        RAW_GLEAM if whole & 4 != 0 => raw_put(s),
+        RAW_PANES if PANES_DONE.swap(0, Relaxed) == list.id() => raw_put(s),
+        RAW_WATERS if WATERS_DONE.swap(0, Relaxed) == list.id() => raw_put(s),
+        _ => None,
+    };
     let jobs: &[Job] = match hash {
         HAZE if whole & 2 != 0 && FOG.load(Relaxed) => &[("farLamps", built!("farLamps"), [16, 1, 1]), ("fogLight", built!("fogLight"), every)],
         HAZE if whole & 2 != 0 => &[("farLamps", built!("farLamps"), [16, 1, 1])],
@@ -1553,6 +1771,8 @@ pub(crate) fn after(list: &HostList, p: &HostPipeline) -> bool {
         GLEAM_BLUR if whole & 4 != 0 => &[("putGleamB", built!("putGleamB"), every)],
         CONES if whole & 4 != 0 => &[("wideCone", built!("wideCone"), every)],
         PROBES if CUT.load(Relaxed) & 1 != 0 => &[("noProbes", built!("noProbes"), [64, 32, 1])],
+        TILES if whole & 4 != 0 && raw_now() && CUT.load(Relaxed) & 2 != 0 => &[("gleamForm", built!("gleamForm"), [1, 1, 1]), ("noTiles", built!("noTiles"), [1, 1, 1])],
+        TILES if whole & 4 != 0 && raw_now() => &[("gleamForm", built!("gleamForm"), [1, 1, 1])],
         TILES if CUT.load(Relaxed) & 2 != 0 => &[("noTiles", built!("noTiles"), [1, 1, 1])],
         PANE_TILES if whole & 4 != 0 && glass == 2 => &[("noPanes", built!("noPanes"), [1, 1, 1])],
         PANES if !s.sizes && PANES_DONE.swap(0, Relaxed) == list.id() => &[("glassPutG", built!("glassPutG"), every)],
@@ -1563,7 +1783,11 @@ pub(crate) fn after(list: &HostList, p: &HostPipeline) -> bool {
             ("lampsKnown", built!("lampsKnown"), [16, 1, 1]),
             ("lampsTaken", built!("lampsTaken"), [60, 34, 1]),
         ],
-        _ => return false,
+        SEAS | SEAS_SCREEN if whole & 4 != 0 && WATER.load(Relaxed) != 0 && raw_now() => &[("waterFacing", built!("waterFacing"), every)],
+        _ => match raw {
+            Some((name, code)) => &[(name, code, every)],
+            None => return false,
+        },
     };
     let (Some(param), Some(w)) = (s.pt_world, world()) else { return false };
     let mut ready = Vec::with_capacity(jobs.len());
@@ -1590,7 +1814,27 @@ pub(crate) fn after(list: &HostList, p: &HostPipeline) -> bool {
     }
     barrier(list);
     crate::clock::stop(&list.list);
+    if raw.is_some() {
+        list.goes_over();
+    }
     false
+}
+/// Behind each of the title's raw passes the host has one of its own, that makes the rays' light even and writes over
+/// the whole picture of it, ours too. So ours go in once more behind that one (`list::once_more`). `list` holds what
+/// the title's pass had.
+pub(crate) fn behind_the_hosts(list: &HostList, p: &HostPipeline) {
+    let (Some(s), Some(w)) = (p.stages.first(), world()) else { return };
+    let (Some((name, code)), Some(param)) = (raw_put(s), s.pt_world) else { return };
+    let Some(state) = on_root(p, name, code, w.level) else { return };
+    let (x, y) = steady();
+    barrier(list);
+    list.takes(p, param, &w.buffer);
+    // SAFETY: as in `after`.
+    unsafe {
+        list.list.SetPipelineState(&state);
+        list.list.Dispatch(x, y, 1);
+    }
+    barrier(list);
 }
 
 // ------------------------------------------------------------------- the log
@@ -1780,6 +2024,15 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_making_that_never_ends_says_so() {
+        let after = |s| making(Some(std::time::Duration::from_secs(s)));
+        assert_eq!(making(None), after(10));
+        assert_eq!(after(290), after(10));
+        assert!(after(301).contains("restart"));
+        assert_ne!(first_making(None), first_making(Some(MAKING_LONG * 2)));
+        assert_eq!(first_making(None), first_making(Some(MAKING_LONG / 2)));
+    }
     /// A file that says "the largest" must not take a gigabyte on a card that has no room for it.
     #[test]
     fn the_first_memory_is_one_the_card_has_room_for() {
@@ -1789,6 +2042,16 @@ mod tests {
         assert_eq!(first_level(Some("2"), 1), 1);
         assert_eq!(first_level(Some("3"), 2), 0);
         assert_eq!(first_level(Some("large"), 2), 0);
+    }
+
+    /// Without that file: wide screens begin with what DLSS Quality takes there, all others with the least.
+    #[test]
+    fn a_wide_screen_begins_with_the_memory_it_takes() {
+        const GB: u64 = 1 << 30;
+        for (screen, level) in [([3440, 1440], 1), ([3840, 1600], 1), ([1920, 1080], 0), ([2560, 1080], 0), ([2560, 1440], 0), ([3840, 2160], 0), ([5120, 1440], 0)] {
+            assert_eq!(first_guess(screen, 12 * GB - (300 << 20)), level, "{screen:?}");
+            assert_eq!(first_guess(screen, 8 * GB), 0, "{screen:?}");
+        }
     }
 
     /// Each screen with each DLSS mode: our passes reach its last pixel, and what a card has no room for is refused.
