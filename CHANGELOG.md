@@ -128,7 +128,7 @@ What was tested and what remains: [Compatibility](docs/COMPATIBILITY.md), [Known
 
 # Up to 0.3.4
 
-These were whole builds, made on VODKA. They are in the branch `legacy-0.3`; `pt/` and `F3` below belong to them.
+These were whole builds, made on VODKA. They are no longer offered; `pt/` and `F3` below belong to them.
 
 ## 0.3.4
 

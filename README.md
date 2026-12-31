@@ -117,8 +117,6 @@ The full list: [Known issues](docs/KNOWN_ISSUES.md).
 
 All of the source code is in this repository: [`vipt`](vipt) is the mod (Rust and HLSL), [`vipt-early`](vipt-early) the small loader that two of the builds need. How it works and how to build it: [Technical overview](docs/TECHNICAL.md). To take part: [Contributing](CONTRIBUTING.md).
 
-The last version that was a whole build of its own, 0.3.4, is in the branch [`legacy-0.3`](https://github.com/noasden/VIPT/tree/legacy-0.3).
-
 ## Credits and license
 
 - VIPT began inside VODKA 0.9.2, by skuza and its contributors, itself based on `larp`. Thanks to them, and to the authors of the other builds.
