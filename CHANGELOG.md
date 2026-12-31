@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.4.2
+
+Tested with VODKA 0.9.2, vodka-continued 1.1.5 (Legacy renderer), Tequila 1.1.0 (Classic renderer) and larp-more-better 0.9.1.
+
+**Shadows of lamps**
+
+- **As crisp as the game means them (#14).** The game keeps two sizes of a lamp: one for its brightness, one for its shadows. VIPT used the first, more than ten times as large for some lamps, and many shadows indoors were a blur or gone. There is no setting for it: it was a bug.
+- **Things on tables and floors have their shadow right where they touch (#15).** Rays started a few millimetres above the surface and skipped the next four: a thin line of light ran between an object and its shadow. Tools and cups that had no shadow at all also needed the right size of the lamp, above.
+- **People have the shadow of their own hair on their face under lamps (part of #16).** The scene the rays travel through has a bare head under the hair.
+- **Straight-edged dark blocks in car parks are gone (#3).** Simplified shapes that the game does not draw close by stood in the way of the rays.
+- **Large things too:** a car lift in a workshop casts its shadow on the floor, as in the game. It had none.
+
+**Light**
+
+- **The steps of 8 x 8 pixels beside light tubes are gone (#13)**, seen on an open fridge and in a hotel bar. The same was corrected for cooker hoods, but not checked in game.
+- **Metal beside a light tube shines along the whole tube.** It showed one spot of light at the tube's middle.
+- **Petals, white plastic and coloured panes let light through in their own colour.** VIPT took them for leaves and gave that light a leaf's green tint.
+- **Night water shows the lit underside of bridges**, fainter than the game's own water does. It was missing.
+
+**Speed**
+
+- The same as 0.4.1, measured in four places on VODKA with the camera still. Some sums are made once instead of many times, and data that is not used is no longer read. Three of the four changes of #12, by tikD1337, are in. The fourth was slower on an RTX 3060 Ti.
+
+**Builds**
+
+- The installer knows Tequila 1.1.0.
+
 ## 0.4.1
 
 Tested with VODKA 0.9.2, vodka-continued 1.1.5 (Legacy renderer), Tequila 1.0.0 (Classic renderer) and larp-more-better 0.9.1.

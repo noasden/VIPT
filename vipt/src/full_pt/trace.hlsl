@@ -272,8 +272,12 @@ static float3x3 gTurned; // how the thing hit last stands in the world
 // A mirror shows other things than those the light bounces off: the title asks for 0xD5 there
 // (0x05 in the place of 0x0A). Hair is only for mirrors: with the probes' things all were bald.
 static bool gMirror = false;
-Hit intersect1(uint which, float3 o, float3 d, float tmin, float tmax)
+// Keep the triangle reference with the hit across the two queries. Only
+// the winner needs vertices, a world-space normal and an area.
+struct HitMesh { uint sceneIndex, geometry, instanceIndex; float3x3 transform; };
+Hit intersect1(uint which, float3 o, float3 d, float tmin, float tmax, out HitMesh mesh)
 {
+    mesh = (HitMesh)0;
     Hit h = (Hit)0;
     RayDesc r = { o, tmin, d, tmax };
     RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> q;
@@ -316,10 +320,21 @@ Hit intersect1(uint which, float3 o, float3 d, float tmin, float tmax)
         }
     }
     if (h.kind == 0u) return h;
+    h.record = ((h.record & 0xffffffu) + g) * 116u;
+    mesh.sceneIndex = which;
+    mesh.geometry = g;
+    mesh.instanceIndex = which_;
+    mesh.transform = m;
+    return h;
+}
+Hit withGeometry(Hit h, HitMesh mesh, float3 o, float3 d)
+{
+    if (!h.kind) return h;
     h.position = o + d * h.t;
     h.normal = -d;
-    h.record = ((h.record & 0xffffffu) + g) * 116u;
-    uint off = which ? instances1.Load(4u * which_) : instances.Load(4u * which_);
+    uint g = mesh.geometry;
+    float3x3 m = mesh.transform;
+    uint off = mesh.sceneIndex ? instances1.Load(4u * mesh.instanceIndex) : instances.Load(4u * mesh.instanceIndex);
     if (off == 0xffffffffu) return h;
     uint count = triangles.Load(off);
     if (g >= count) return h;
@@ -337,12 +352,14 @@ Hit intersect1(uint which, float3 o, float3 d, float tmin, float tmax)
     h.shaped = true;
     return h;
 }
-Hit intersect(float3 o, float3 d, float tmin, float tmax)
+Hit intersect(float3 o, float3 d, float tmin, float tmax, out HitMesh mesh)
 {
     Hit h = (Hit)0;
-    if (second) h = intersect1(1u, o, d, tmin, tmax);
-    Hit g = intersect1(0u, o, d, tmin, h.kind ? h.t : tmax);
-    if (g.kind) return g;
+    mesh = (HitMesh)0;
+    if (second) h = intersect1(1u, o, d, tmin, tmax, mesh);
+    HitMesh nearMesh;
+    Hit g = intersect1(0u, o, d, tmin, h.kind ? h.t : tmax, nearMesh);
+    if (g.kind) { mesh = nearMesh; return g; }
     return h;
 }
 // The rays' models are coarse: what a mirror shows of them is as round as their
@@ -388,14 +405,17 @@ bool backwards(Hit h); // below, with the colours
 Hit beyond(float3 o, float3 d, float tmin, float tmax)
 {
     Hit h;
+    HitMesh mesh;
     [loop] for (uint i = 0; i < 4u; i++)
     {
-        h = intersect(o, d, tmin, tmax);
+        h = intersect(o, d, tmin, tmax, mesh);
         if (!h.kind || i == 3u) break;
         uint4 head = recordWord4(h.record, 0);
         if (!cutOut(head.x, h.record) || holeless(head.w, h.record, h.prim, h.bary)) break;
         tmin = h.t + 0.002;
     }
+    // The alpha test only used the record, primitive and barycentrics.
+    h = withGeometry(h, mesh, o, d);
     if (h.kind) h.mirrored = backwards(h);
     return h;
 }
@@ -419,12 +439,23 @@ bool inShell(bool front, float t, uint record)
 // those that the title lets make it (0xC0): the rest are plain volumes that stand
 // for whole rooms in the light that bounces, or parts that only a mirror shows.
 #define FOR_LAMPS 0xC0u
+// (Of those the plain shapes, 0x40 alone, only from SHAPES_FROM on, as for all light: near by
+// none of them is drawn.) The rooms around the player are in the second scene alone, and the rule
+// has to hold there too. Nor do back faces count for a lamp, as for the title: a wall that is
+// drawn a little within a plain body beside it starts its rays inside of that body, and all of
+// the body's outline lay on the wall and the floor in black.
+#define LAMPS_NEAR 0x80u
+#define LAMPS_ROOM 0xC0u
 static uint gInTheWay = FOR_LIGHT;
+static bool gToLamp = false;
+// What a way to the light leaves out at its beginning. Nothing, from where the start is known to lie
+// free ("startOf"): the foot of a can stood in those 4 mm, and the table right under it was lit.
+static float gFirst = 0.004;
 // Leaves, by the title's own word: what is cut out of a picture, or lets light through.
 bool ofLeaves(uint record) { uint2 head = uint2(recordWord(record, 0), recordWord(record, 4)); return (head.y & 32u) || (head.x & 7u) == 3u; }
 bool clear1(uint which, float3 o, float3 d, float tmax)
 {
-    RayDesc r = { o, min(0.004, 0.5 * tmax), d, tmax };
+    RayDesc r = { o, min(gFirst, 0.5 * tmax), d, tmax };
     RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> q;
     // Leaves close by do not count ("gSkip"), all else does: the title has carpets
     // and curtains for leaves too, and a table on one had no shade under it.
@@ -432,7 +463,7 @@ bool clear1(uint which, float3 o, float3 d, float tmax)
     {
         // The ground of the rays' scene is rougher than the picture's and here and
         // there above it: from below it does not count, as for the sun.
-        if (which) q.TraceRayInline(scene1, RAY_FLAG_NONE, 218u, r);
+        if (which) q.TraceRayInline(scene1, gToLamp ? RAY_FLAG_CULL_BACK_FACING_TRIANGLES : RAY_FLAG_NONE, gToLamp ? LAMPS_ROOM : 218u, r);
         else q.TraceRayInline(scene, RAY_FLAG_CULL_BACK_FACING_TRIANGLES, gInTheWay, r);
         WALK(q, 48u)
         if (gSkip <= 0.004 || q.CommittedStatus() == COMMITTED_NOTHING || q.CommittedRayT() >= gSkip) break;
@@ -441,14 +472,14 @@ bool clear1(uint which, float3 o, float3 d, float tmax)
     }
     if (q.CommittedStatus() == COMMITTED_NOTHING)
     {
-        if (which || gInTheWay != FOR_LIGHT || tmax <= SHAPES_FROM) return true;
+        if (which || tmax <= SHAPES_FROM) return true;
         r.TMin = SHAPES_FROM;
         q.TraceRayInline(scene, RAY_FLAG_CULL_BACK_FACING_TRIANGLES, SHAPES, r);
         WALK(q, 48u)
         return q.CommittedStatus() == COMMITTED_NOTHING;
     }
     if (!which || !inShell(q.CommittedTriangleFrontFace(), q.CommittedRayT(), ((q.CommittedInstanceContributionToHitGroupIndex() & 0xffffffu) + q.CommittedGeometryIndex()) * 116u)) return false;
-    q.TraceRayInline(scene1, RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 218u, r);
+    q.TraceRayInline(scene1, RAY_FLAG_CULL_BACK_FACING_TRIANGLES, gToLamp ? LAMPS_ROOM : 218u, r);
     WALK(q, 48u)
     return q.CommittedStatus() == COMMITTED_NOTHING;
 }
@@ -458,9 +489,9 @@ bool clear(float3 o, float3 d, float tmax)
 }
 bool clearToLamp(float3 o, float3 d, float tmax)
 {
-    gInTheWay = FOR_LAMPS;
+    gInTheWay = LAMPS_NEAR; gToLamp = true;
     bool open = clear(o, d, tmax);
-    gInTheWay = FOR_LIGHT;
+    gInTheWay = FOR_LIGHT; gToLamp = false;
     return open;
 }
 #include "colour.hlsli"
@@ -481,11 +512,13 @@ bool backwards(Hit h)
 // picked by the vertex colour. Filtered at the footprint of a diffuse ray.
 bool family0(uint head) { uint f = head & 7u; return f == 0u || f == 3u || f == 4u; }
 static bool gCut; // whether it is a sheet with holes: leaves, or a fence
+static uint2 gHead; // its record's first and fourth word, for "glow"
 float3 hairColour(float3 p);
 float3 albedo(Hit h, float footprint, out uint what)
 {
     what = 0; gVarnish = false;
     uint4 head = recordWord4(h.record, 0);
+    gHead = head.xw;
     gCut = cutOut(head.x, h.record) || (head.x & 7u) == 3u;
     bool generic = ((head.x >> 16) & 1u) || family0(head.x);
     uint family = head.x & 7u;
@@ -560,18 +593,18 @@ float3 albedo(Hit h, float footprint, out uint what)
 // How much of the rooms behind windows counts: all of it in what a mirror shows, none in what
 // lights a surface. Ways that go anywhere find so small a pane by luck, and balconies flickered.
 static float gRooms = 0.0;
-// What a surface gives off by itself, before the exposure.
+// What a surface gives off by itself, before the exposure. Only right after "albedo" of the same hit
+// ("gHead"): nearly nothing glows, and of what does not nothing is read again.
 float3 glow(Hit h, float3 d, float footprint)
 {
 #ifdef LIGHT_ONES
     return 0.0; // left to "shadeHeavy"
 #else
     if (!gKnown || (mode & 8u) == 0u) return 0.0;
-    uint4 head = recordWord4(h.record, 0);
-    gVb = viewOf(recordWord(h.record, 16)); gVs = shiftOf(gVb);
-    int row = glowRow(head.x >> 22), room = roomRow(head.x >> 22);
+    int row = glowRow(gHead.x >> 22), room = roomRow(gHead.x >> 22);
     if (room < 0 ? row < 0 : gRooms <= 0.0) return 0.0;
-    gV = corners(head.w, h.prim);
+    gVb = viewOf(recordWord(h.record, 16)); gVs = shiftOf(gVb);
+    gV = corners(gHead.y, h.prim);
     gW3 = float3(1.0 - h.bary.x - h.bary.y, h.bary);
     gArea = h.worldArea; gFoot = footprint; gShaped = h.shaped;
     float3 light = row < 0 ? 1.0 : titleGlow(uint(row), h.record, h.instance, saturate(-dot(d, h.normal)));
@@ -711,10 +744,9 @@ float window(float d2, float inv)
     float x = d2 * inv, w = saturate(1.0 - x * x);
     return w * w;
 }
-// How much of the lamp its bounds let through at p.
-float clipped(uint i, float3 p)
+// How much of the lamp its bounds let through at p. ("c": its "lampClip", as for "share".)
+float clipped(uint i, float3 p, uint c)
 {
-    uint c = lampClip(i);
     if ((c & 256u) == 0u && (c & 255u) == 0u) return 1.0;
     float3 v = p - lampA(i).xyz;
     float open = 1.0;
@@ -741,16 +773,20 @@ float doors(uint i, float3 v, float3 axis)
 // many of them. A mirror shows what stands there as it looks, with all that shines on it
 // ("gPlain"): by their shares alone trees lit from below were black in the water.
 static bool gPlain = false;
-float share(uint i) { return gPlain ? ((lampClip(i) & 1024u) ? 0.0 : 1.0) : f16tof32(lampClip(i) >> 16); }
-// Cheap bound used only to choose; the chosen light is evaluated in full.
-float guess(uint i, float3 p, float3 n)
+float share(uint c) { return gPlain ? ((c & 1024u) ? 0.0 : 1.0) : f16tof32(c >> 16); }
+// Cheap bound used only to choose; the chosen light is evaluated in full. (0: it does not reach this
+// place. What its bounds let through, "clipped", is left to who asks.)
+// "leans": how much the surface faces a tube, which is not in the value; 1 for the others.
+float guessed(uint i, float3 p, float3 n, out float leans)
 {
+    leans = 1.0;
     float3 v = lampA(i).xyz - p;
     if (lampC(i).y == 2u) { float len = 0.5 * f16tof32(lampC(i).x >> 16); v += lampB(i).xyz * clamp(-dot(v, lampB(i).xyz), -len, len); }
     float d2 = dot(v, v), w = window(d2, lampA(i).w);
     if (w <= 0.0) return 0.0;
     float3 l = v * rsqrt(max(d2, 1e-8));
-    float side = saturate(dot(n, l) + (lampC(i).y == 2u ? 0.3 : 0.0));
+    float side = saturate(dot(n, l));
+    if (lampC(i).y == 2u) { leans = saturate(dot(n, l) + 0.3); side = 1.0; }
     float value = lampB(i).w * w * side / (d2 + gClose + gNear);
     if (lampC(i).y == 1u)
     {
@@ -758,8 +794,9 @@ float guess(uint i, float3 p, float3 n)
         value *= c * c;
     }
     else if (lampC(i).y == 3u) { value *= saturate(-dot(l, lampB(i).xyz)); if (value > 0.0) value *= doors(i, v, lampB(i).xyz); }
-    return value > 0.0 ? value * clipped(i, p) : 0.0;
+    return value > 0.0 ? value : 0.0;
 }
+float guess(uint i, float3 p, float3 n) { float leans, value = guessed(i, p, n, leans); return value * leans; }
 // The beam as its maker measured it: a picture all around the lamp, or across
 // a spot's cone, and a colour that turns with the distance.
 float3 beam(uint i, uint type, float3 axis, float3 v, float3 l, float d2)
@@ -831,9 +868,10 @@ float3 lampLight(uint i, float3 p, float3 n, float least, out float3 l, out floa
         if (value > 0.0) value *= doors(i, v, axis);
     }
     if (!(value > 0.0)) return 0.0;
-    value *= clipped(i, p);
+    uint clip_ = lampClip(i);
+    value *= clipped(i, p, clip_);
     // In pools: only from below, and through the water.
-    if (lampClip(i) & 2048u) { float b = max(-l.z, 0.0); rgb *= b * b * b * exp(-float3(0.35, 0.07, 0.04) * distance); }
+    if (clip_ & 2048u) { float b = max(-l.z, 0.0); rgb *= b * b * b * exp(-float3(0.35, 0.07, 0.04) * distance); }
     return rgb * value * max(beam(i, type, axis, v, l, d2), 0.0);
 }
 float3 lampLight(uint i, float3 p, float3 n, out float3 l, out float distance) { float cosine; return lampLight(i, p, n, 0.0, l, distance, cosine); }
@@ -892,7 +930,7 @@ float promise(uint i, float3 c)
     float3 v = c - lampA(i).xyz, axis = lampB(i).xyz;
     if (lampC(i).y == 2u) { float len = 0.5 * f16tof32(lampC(i).x >> 16); v -= axis * clamp(dot(v, axis), -len, len); }
     float d = max(length(v) - 0.8661 * GRID_M, 0.0);
-    return lampB(i).w * max(share(i), 0.25) * window(d * d, lampA(i).w) / (d * d + 0.25);
+    return lampB(i).w * max(share(lampClip(i)), 0.25) * window(d * d, lampA(i).w) / (d * d + 0.25);
 }
 void hold(inout uint held[8], uint at, uint i)
 {
@@ -957,14 +995,14 @@ static float gWorth = 0.0;
 template<uint MOST> float3 direct(float3 p, float3 n, float3 geometric, uint turns, float near, bool kept)
 {
     gNear = near;
-    // Of many lamps some, each time others.
-    uint count = min(gFarN, 256u), stride = 1u;
+    uint count = min(gFarN, 256u), four = 0u; // "four": of a block's lamps those that lie in one word
     float many = 1.0;
     uint cell = USE_GRID ? gridAt(p) : 0u;
     if (cell)
     {
-        uint n = world.Load(cell) & 255u;
-        count = min(n, GRID_HELD); stride = 1u;
+        four = world.Load(cell);
+        uint n = four & 255u;
+        count = min(n, GRID_HELD);
         if (n > GRID_HELD) many = float(n - GRID_SURE) / float(GRID_HELD - GRID_SURE);
     }
     float3 e = 0;
@@ -981,11 +1019,17 @@ template<uint MOST> float3 direct(float3 p, float3 n, float3 geometric, uint tur
     float total = 0.0, u[MOST], chosen[MOST], stands[MOST];
     uint pick[MOST], t;
     [unroll] for (t = 0u; t < MOST; t++) { pick[t] = 0xffffffffu; chosen[t] = 0.0; stands[t] = 1.0; u[t] = t < turns ? min((float(t) + rnd()) / float(turns), 0.99999994) : 1.0; }
-    for (uint j = stride > 1u ? min(uint(rnd() * float(stride)), stride - 1u) : 0u; j < count; j += stride)
+    for (uint j = 0u; j < count; j++)
     {
-        uint i = cell ? (world.Load(cell + ((j + 1u) & ~3u)) >> (((j + 1u) & 3u) * 8u)) & 255u : lampFar(j);
+        // (A word is read once for its four, and "lampClip" once, of those alone that reach this place:
+        // here each read is waited for, lamp by lamp.)
+        if (cell && !((j + 1u) & 3u)) four = world.Load(cell + j + 1u);
+        uint i = cell ? (four >> (((j + 1u) & 3u) * 8u)) & 255u : lampFar(j);
         if (kept && lampR(i).y >= 0.0) continue; // only those the title keeps
-        float for_ = j >= GRID_SURE ? many : 1.0, w = guess(i, p, n) * share(i) * for_; // how many it stands for
+        float for_ = j >= GRID_SURE ? many : 1.0, w = guess(i, p, n); // how many it stands for
+        if (w <= 0.0) continue;
+        uint c_ = lampClip(i);
+        w = w * clipped(i, p, c_) * share(c_) * for_;
         if (w <= 0.0) continue;
         total += w;
         float q = w / total;
@@ -1000,7 +1044,7 @@ template<uint MOST> float3 direct(float3 p, float3 n, float3 geometric, uint tur
     {
         if (pick[t] == 0xffffffffu) continue;
         float3 l; float dist;
-        float3 v = lampLight(pick[t], p, n, l, dist) * (share(pick[t]) * total * stands[t] / (chosen[t] * float(turns)));
+        float3 v = lampLight(pick[t], p, n, l, dist) * (share(lampClip(pick[t])) * total * stands[t] / (chosen[t] * float(turns)));
         gLit |= 4u;
         if (!any(v > 0.0) || !all(isfinite(v))) continue;
         float often = gWorth > 0.0 ? min(lum(v) * gWorth / WORTH_LEAST, 1.0) : 1.0;
@@ -1373,13 +1417,15 @@ struct Outer { float before; bool person, found, front; };
 #define PHANTOM 0.4
 Hit phantom(float3 p, float3 back, float reach_)
 {
-    Hit h = intersect1(0u, p, back, 0.0, reach_);
+    HitMesh mesh;
+    Hit h = intersect1(0u, p, back, 0.0, reach_, mesh);
     if (second)
     {
-        Hit other = intersect1(1u, p, back, 0.0, h.kind ? h.t : reach_);
-        if (other.kind) h = other;
+        HitMesh otherMesh;
+        Hit other = intersect1(1u, p, back, 0.0, h.kind ? h.t : reach_, otherMesh);
+        if (other.kind) { h = other; mesh = otherMesh; }
     }
-    return h;
+    return withGeometry(h, mesh, p, back);
 }
 // Which pixel the start of a ray is looked for, and by which of the two depths:
 // the sun's pass comes before the paths have theirs.
@@ -1564,8 +1610,16 @@ float3 startOf(Outer o, float3 p, float3 n, float3 back, float z)
 {
     // (Normal maps lean: a little more than the way straight out.)
     if (o.front) return p + n * (1.2 * o.before + 0.006 + 0.001 * z);
-    return o.found && !o.person ? p + n * (0.003 + 0.0006 * z) + back * (o.before + 0.002 + 0.0004 * z)
-                                : p + n * (0.008 + 0.0014 * z) + back * (o.before + 0.006 + 0.0012 * z);
+    if (!o.found || o.person) return p + n * (0.008 + 0.0014 * z) + back * (o.before + 0.006 + 0.0012 * z);
+    // Straight out from a table, right under the rounded foot of a can, a start lay within the can: its
+    // rays met nothing but backs, which do not count, and a bright line ran between it and its shade.
+    // Only the way to the eye is known to be free, by the ray that found the surface ("outsideNear"): the
+    // start goes up along it, and straight out for no more than that way lacks where it is flat. Close by
+    // it goes less high, as the title's own (a four hundredth of the distance), but by as much
+    // more as the rays' surface lies off the one drawn: rough plaster needs that.
+    float leans = saturate(dot(n, back)), high = min(0.003 + 0.0006 * z + (0.002 + 0.0004 * z) * leans, max(0.0015, 0.0025 * z) + o.before);
+    float along = min(high / max(leans, 0.001), 3.0 * high);
+    return p + back * (o.before + along) + n * (high - along * leans);
 }
 // Whether a building is in the way: any will do. The title asks for 0xA0: with the
 // plain shapes that only stand for things far off in its own shadows there (0x20).
@@ -1926,7 +1980,7 @@ void sunTrace(uint3 id : SV_DispatchThreadID)
         float r = SUN_DISC * sqrt(u.x), a = 6.2831853 * u.y;
         float3 d = normalize(s + side * (r * cos(a)) + up * (r * sin(a)));
         // Hair and skin are finer in the picture than in the scene of the rays.
-        float skip = place.found && !place.person ? 0.002 : 0.012 + 0.001 * z;
+        float skip = place.found && !place.person ? 0.0 : 0.012 + 0.001 * z;
         float t = building(o, d, skip, sunReach);
         if (t < 0.0 && second)
         {

@@ -92,6 +92,7 @@ uint lampMark(uint w12, uint w16, uint w24, uint w28, uint w44)
 // highlight of its light; 8: how large it is for that (half), how much it
 // roughens (8 bits), how far its cone starts behind it (8 bits); from 16 the
 // planes, from the lamp's place.
+#define LAMP_PLAIN 4096u // in the first word: the lamp throws no shadow in the title
 #define OFF_CLIP (OFF_FINE + FINE_N * FINE_N * 8u)
 // The light in the haze: a header of 64 bytes (tick, which half is the newest,
 // strength), then twice FOG_X x FOG_Y x FOG_Z cells of 8 bytes, seen from the
@@ -174,7 +175,7 @@ uint foundAt(uint i) { return OFF_RAYS + 64u + (RAYS + i) * 8u; }
 // of the threads' way.
 #define OFF_STUFF (OFF_RAYS + 64u + RAYS * 16u)
 #define STUFF_VELVET 0x400000u
-#define STUFF_LEAF 1u // (nothing woven, no velvet: those have a way or a colour here)
+#define STUFF_LEAF 15u // of the two sorts that leaves are in, 1 to 15: how sure it is one (nothing woven, no velvet: those have a way or a colour here)
 uint stuffAt(uint index) { return OFF_STUFF + index * 4u; }
 // From where light comes, place by place (hints.hlsli): 16 bytes each (its key,
 // the tick it was last taught at, how much it knows, how open it is to the sky:

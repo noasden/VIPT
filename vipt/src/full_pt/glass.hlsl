@@ -81,7 +81,11 @@ uint rawAt(uint i) { return G_RAW + i * 8u; }
 // How far away what it mirrors is; above it, for rr/convert.rs, how much of the
 // light in the water itself the sun's shadow leaves (8 bits), 1 if known, and the
 // root of its mirror's share (7 bits).
-float awayOf(uint v) { return f16tof32(v); }
+float awayOf(uint v) { return f16tof32(v & 0x7fffu); }
+// Most of a pixel's light comes from a thing that the sun or a lamp lights, not from one that shines
+// itself nor from the sun off the wave: those are dots on their own by right ("glassMix").
+#define LIT 0x8000u
+static uint gLitThing = 0u;
 uint oldAt(uint i, uint side) { return G(256u) + (side * PIXELS + i) * 8u; }
 #else
 float awayOf(uint v) { return asfloat(v); }
@@ -184,7 +188,11 @@ float3 watery(Pixel s, float3 light)
         {
             gRays++;
             if (clear(s.p + s.n * (0.01 + 0.001 * s.z), l, sunReach))
-                light += bounded(sun * cloudAt(s.p + gCam.position - asfloat(world.Load3(80))), 4.0 * top);
+            {
+                sun = bounded(sun * cloudAt(s.p + gCam.position - asfloat(world.Load3(80))), 4.0 * top);
+                if (lum(sun) > lum(light)) gLitThing = 0u;
+                light += sun;
+            }
         }
     }
     return light;
@@ -315,6 +323,7 @@ void glassTrace(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
 #endif
             float3 light = follow(s.p + s.n * (0.004 + 0.0006 * s.z), d, 0.0, spread, away, face);
 #ifdef WATER
+            if (lum(gLitThere) > 0.5 * lum(light)) gLitThing = LIT;
             light = watery(s, light * (1.0 - WATER_SHADE * hollow * (1.0 - foamy(s))));
 #else
             light = bounded(light, clampMax * gLevel / max(gCam.exposure, 1e-20));
@@ -331,7 +340,7 @@ void glassTrace(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
                 tides(s, open_);
             }
             light += (more + crest(s) * open_) / fresnel(s.nv);
-            world.Store2(rawAt(index), uint2(pack9(light * gCam.exposure), f32tof16(min(away, 65000.0)) | dark << 16 | uint(round(sqrt(fresnel(s.nv)) * 127.0)) << 25));
+            world.Store2(rawAt(index), uint2(pack9(light * gCam.exposure), f32tof16(min(away, 65000.0)) | gLitThing | dark << 16 | uint(round(sqrt(fresnel(s.nv)) * 127.0)) << 25));
 #else
             world.Store2(rawAt(index), uint2(pack9(light * gCam.exposure), asuint(away)));
 #endif
@@ -369,7 +378,7 @@ void glassMix(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
     if (!own) return;
 #endif
     float3 now = own ? even_(unpack9(raw.x)) : 0.0, sum = 0.0, squares = 0.0;
-    float many = 0.0;
+    float many = 0.0, most = 0.0;
     [loop] for (int y = -1; y <= 1; y++) [loop] for (int x = -1; x <= 1; x++)
     {
         int2 q = id + int2(x, y);
@@ -378,6 +387,7 @@ void glassMix(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
         if (v.x == NO_GLASS) continue;
         float3 c = even_(unpack9(v.x));
         sum += c; squares += c * c; many += 1.0;
+        if (x || y) most = max(most, lum(c));
 #ifdef WATER
         if (!own) raw.y = f32tof16(min(awayOf(raw.y), awayOf(v.y)));
 #endif
@@ -386,6 +396,10 @@ void glassMix(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
     // No ray of its own, nor beside it: it waits for the next frame.
     if (many < 1.0) { world.Store2(oldAt(index, side), 0u); return; }
     if (!own) now = sum / many;
+    // No brighter than the brightest beside it: from the lit side of a bridge far off here and there
+    // one ray comes back, on its own, and Ray Reconstruction kept each as a dot on dark water.
+    // (Windows and signs far off are met as seldom, but their streaks are made of nothing else.)
+    else if (many > 1.0 && (raw.y & LIT)) now *= min(1.0, most / max(lum(now), 1e-20));
 #endif
     float3 mean = sum / many, wide = sqrt(max(squares / many - mean * mean, 0.0)) * 1.5 + 0.01 * mean;
     // What a pane mirrors lies as far behind it as it is before it: there the

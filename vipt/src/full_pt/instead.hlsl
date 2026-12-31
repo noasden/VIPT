@@ -463,7 +463,8 @@ void lampsKnown(uint3 id : SV_DispatchThreadID)
     if (slot >= 256u) return;
     // Its place in the world, for the next frame's light to shine with it. The
     // title stops only once ours did: neither both nor none, or it flickers.
-    world.Store4(OFF_GONE + slot * 16u, uint4(asuint(place + asfloat(world.Load3(80))), mark & ~3u));
+    // (The lowest bit: it throws no shadow in the title. Only this list says so.)
+    world.Store4(OFF_GONE + slot * 16u, uint4(asuint(place + asfloat(world.Load3(80))), (mark & ~3u) | (lampWord(at + 24u) & 0x10000000u ? 0u : 1u)));
     if ((mark & 2u) == 0u) world.InterlockedOr(OFF_PATH + (i >> 5) * 4u, 1u << (i & 31u));
 }
 // Takes them out of every tile's lamps: ours light the pixel already.
@@ -507,14 +508,17 @@ void lampsSame(uint3 id : SV_DispatchThreadID)
     if (id.x >= min(world.Load(76), 256u)) return;
     uint a = OFF_LAMP + id.x * LAMP_SIZE, v = world.Load(a + 76u), count = min(world.Load(OFF_PATH + 396u), 256u);
     float3 p = asfloat(world.Load3(a)) + asfloat(world.Load3(80));
-    bool gone = false;
-    [loop] for (uint k = 0; k < count && !gone; k++)
+    bool gone = false, same = false, plain = false;
+    [loop] for (uint k = 0; k < count && !same; k++)
     {
         uint4 g = world.Load4(OFF_GONE + k * 16u);
         float away = distance(asfloat(g.xyz), p);
-        gone = away < 0.1 || (g.w == (v & ~3u) && away < SAME_LAMP);
+        same = (g.w & ~3u) == (v & ~3u) && away < SAME_LAMP;
+        if (same || (away < 0.1 && !gone)) plain = (g.w & 1u) != 0u;
+        gone = gone || same || away < 0.1;
     }
     world.Store(a + 76u, gone ? v & ~2u : v | 2u);
+    if (plain) world.Store(OFF_CLIP + id.x * 256u, world.Load(OFF_CLIP + id.x * 256u) | LAMP_PLAIN);
 }
 #endif
 

@@ -16,7 +16,7 @@ $known=@(
 )
 # The versions that VIPT was played with. Others may do as well: what VIPT needs it looks for by itself, and where
 # it does not find all of it the game keeps its own picture. That is said before anything is written.
-$tried=@{ 'VODKA'='0.9.2'; 'vodka-continued'='1.1.5'; 'Tequila Classic'='1.0.0'; 'larp-more-better'='0.9.1' }
+$tried=@{ 'VODKA'='0.9.2'; 'vodka-continued'='1.1.5'; 'Tequila Classic'='1.1.0'; 'larp-more-better'='0.9.1' }
 $larp='329160E345C2B8D025B65918F0E7FD07BE59E6E6BE2550B690F10D418CC59810' # larp-more-better does not say its version: its larp_runtime.dll
 function Stop-Here($why){ Write-Host ''; Write-Host $why -ForegroundColor Yellow; Write-Host 'Nothing was changed.'; exit 1 }
 # An antivirus may read the file in the very moment it is written: not a reason to stop.

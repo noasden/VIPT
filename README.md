@@ -2,7 +2,7 @@
 
 **ReSTIR, path guiding, light cache and Ray Reconstruction: path tracing integration for GTAVI**
 
-[Download](https://github.com/noasden/VIPT/releases/latest) · [Install](#install) · [What's new](#whats-new-in-041) · [Compatibility](docs/COMPATIBILITY.md) · [Known issues](docs/KNOWN_ISSUES.md) · [Technical overview](docs/TECHNICAL.md) · [Report a problem](https://github.com/noasden/VIPT/issues)
+[Download](https://github.com/noasden/VIPT/releases/latest) · [Install](#install) · [What's new](#whats-new-in-042) · [Compatibility](docs/COMPATIBILITY.md) · [Known issues](docs/KNOWN_ISSUES.md) · [Technical overview](docs/TECHNICAL.md) · [Report a problem](https://github.com/noasden/VIPT/issues)
 
 VIPT replaces the lighting of the console version of the game, on PC, with path tracing: global illumination, sun and lamp shadows, reflections, glass and water are worked out with rays, then cleaned by NVIDIA Ray Reconstruction. It installs into the build you already play on.
 
@@ -15,7 +15,7 @@ VIPT replaces the lighting of the console version of the game, on PC, with path 
 |---|---|---|
 | VODKA | **0.9.2** | its only one |
 | vodka-continued | **1.1.5** | **Legacy** |
-| Tequila | **1.0.0** | **Classic** |
+| Tequila | **1.1.0** | **Classic** |
 | larp-more-better (LMB) | **0.9.1** | its only one |
 
 **Native renderers are not supported.** vodka-continued starts new installs on Native: choose Legacy in its launcher, and leave its own path tracing (Experimental) off: the two do not run together. Tequila starts on Classic by itself.
@@ -34,7 +34,7 @@ AMD and Intel cards, Linux and the Native renderers are not supported.
 
 ## Install
 
-1. Download `VIPT-Mod-0.4.1.zip` from [Releases](https://github.com/noasden/VIPT/releases/latest) and extract it anywhere.
+1. Download `VIPT-Mod-0.4.2.zip` from [Releases](https://github.com/noasden/VIPT/releases/latest) and extract it anywhere.
 2. Close the game. Start **Install VIPT.cmd** and pick the folder of your build, the one with `vodka.exe`, `vodka-continued.exe`, `tequila.exe` or `larp.exe` in it. Or drop that folder on the script.
 3. Start your build as you always do. Check DLSS and Ray Reconstruction in F10, then press F1.
 
@@ -62,16 +62,23 @@ One extraction does for several builds: do step 2 once for each. The build's own
 
 Start with **Normal**, the one that was tested the most. VIPT changes none of the build's settings.
 
-## What's new in 0.4.1
+## What's new in 0.4.2
 
-- **Works on vodka-continued again**, with its Legacy renderer (played on 1.1.5). From 1.1.4 on, the installer of 0.4.0 refused it.
-- **A new F1 menu**, sharp at every screen size. It shows at a glance whether path tracing runs, at which size, and what to do when it does not.
-- **Path Traced Shadows switch** in F1: the sun's shadows can be the game's again.
-- **The sea, rivers and pools are in reflections.** They were a black hole.
-- **Signs and people in reflections:** lit signs have their own colours, and nobody is bald in a mirror any more.
+- **Crisp lamp shadows.** The game has a size of its own for the shadows of each lamp, and VIPT now uses it. Before, many shadows indoors were a blur.
+- **Shadows where things touch:** small things such as tools and cups have theirs right at the table, without a line of light in between.
+- **Faces** under lamps have the shadow of their own hair.
+- **Car parks:** no more straight-edged dark blocks on walls and floors.
+- **Light tubes:** the steps of 8 x 8 pixels on the walls beside them are gone, and metal shines along the whole tube.
+- **Petals, white plastic and coloured panes** let light through in their own colour, without a leaf's green tint.
+- **The same speed as 0.4.1.**
+
+## New in 0.4.1
+
+- **Works on vodka-continued 1.1.4 and later**, with its Legacy renderer (played on 1.1.5).
+- **A new F1 menu**, which says at a glance whether path tracing runs and what to do when it does not, and a switch for the sun's **Path Traced Shadows**.
+- **The sea, rivers and pools are in reflections**, lit signs have their own colours there, and nobody is bald in a mirror any more.
 - **More shadows:** hedges, plants in pots, distant trees and power lines.
-- **Fewer wasted rays:** this change alone takes 5 to 16 % off the mod's own time on the card, with the camera still, in the three places measured. Other fixes take some of it back, so do not expect many more FPS.
-- **Fixes:** bright lines at the foot of walls, light cut in squares on curtains and blinds, a bright rim around roofs at night, a "Making room" that gave no reason and no way out, reflections that smeared with the builds' raw reflections or Max Ray Tracing turned on.
+- **Fewer wasted rays:** 5 to 16 % off the mod's own time on the card, with the camera still, in the three places measured. Other fixes take part of it back.
 
 ## New in 0.4.0
 
@@ -115,7 +122,7 @@ The last version that was a whole build of its own, 0.3.4, is in the branch [`le
 ## Credits and license
 
 - VIPT began inside VODKA 0.9.2, by skuza and its contributors, itself based on `larp`. Thanks to them, and to the authors of the other builds.
-- Thanks to everyone who tested and reported, among them capybarych for detailed reports on shadows and reflections, and to tikD1337, who corrected metallic paint in the respray preview ([#9](https://github.com/noasden/VIPT/pull/9)). A community patch for 0.3.4 pointed at two of the fixes: light leaking through the light cache, and noise on people. They were written anew for the mod.
+- Thanks to everyone who tested and reported, among them capybarych for detailed reports on shadows and reflections, and to tikD1337, who corrected metallic paint in the respray preview ([#9](https://github.com/noasden/VIPT/pull/9)) and saved work in the ray programs ([#12](https://github.com/noasden/VIPT/pull/12)). A community patch for 0.3.4 pointed at two of the fixes: light leaking through the light cache, and noise on people. They were written anew for the mod.
 - DLSS and Ray Reconstruction are NVIDIA's, under NVIDIA's own license. They come with your build and are not in this repository.
 - Published ideas it uses: ReSTIR GI (Ouyang and others, 2021), path guiding, and light kept in cells of space.
 

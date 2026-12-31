@@ -5,7 +5,7 @@ WHAT IT NEEDS
   already running in one of these builds, not modified:
     VODKA 0.9.2
     vodka-continued 1.1.5, with the Legacy renderer
-    Tequila 1.0.0, with the Classic renderer
+    Tequila 1.1.0, with the Classic renderer
     larp-more-better 0.9.1
   In the build's settings (F10): Upscaler = DLSS, Ray Reconstruction = on.
   Another version may work: the installer says so and asks first.

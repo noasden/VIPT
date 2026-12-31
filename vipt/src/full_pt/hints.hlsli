@@ -171,8 +171,12 @@ bool cutKnown(uint hint, out float3 back)
     return known;
 }
 // Once a frame: what was found goes into the tables.
-groupshared float2 gsTold[64];
-groupshared uint gsCame[64];
+// What takes all 64 ways is added up in each wave, then from wave to wave, however many lanes those have: a place for
+// each wave, in the order they come.
+groupshared float4 gsTold[64]; // what came by how well it is known; that, 1 a way at most; how often; how much of its ways lies before the hint's side
+groupshared uint2 gsCame[64]; // rays, those of them that went up
+groupshared float gsWorth[64];
+groupshared uint gsWaves[2];
 [RootSignature(RS)]
 [numthreads(64, 1, 1)]
 void hints(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
@@ -181,45 +185,41 @@ void hints(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
     uint hint = group.y * 256u + group.x, at = OFF_HINT_WAY + hint * 512u + lane * 8u, new_ = OFF_HINT_NEW + hint * 512u + lane * 8u;
     uint4 head = world.Load4(OFF_HINT + hint * 16u);
     bool now = head.x != 0u && gTick - head.y <= 1u;
-    gsCame[lane] = 0u;
+    if (!now) return; // (all of a group alike: none waits for the others then)
     // What was kept and what the last frame found are in its steps: in today's from here on ("settings").
     float step_ = asfloat(world.Load(120));
     if (!(step_ > 0.0)) step_ = 1.0;
-    if (now)
-    {
-        uint2 found = world.Load2(new_);
-        gsCame[lane] = found.y;
-        float2 had = head.z >= HINT_NEW ? 0.0 : float2(f16tof32(world.Load(at + 4u)), f16tof32(world.Load(at + 4u) >> 16));
-        had.y = min(had.y, 512.0) * HINT_KEEP;
-        float many = had.y + float(found.y), mean = many > 0.0 ? (had.x * had.y + float(found.x) / 8.0) / many * (step_ * step_) : 0.0;
-        if (!isfinite(mean)) { mean = 0.0; many = 0.0; }
-        gsTold[lane] = float2(mean, many);
-        world.Store2(new_, 0u);
-        world.Store(at + 4u, f32tof16(min(mean, 60000.0)) | f32tof16(min(many, 60000.0)) << 16);
-    }
-    else gsTold[lane] = 0.0;
+    uint2 found = world.Load2(new_);
+    float2 had = head.z >= HINT_NEW ? 0.0 : float2(f16tof32(world.Load(at + 4u)), f16tof32(world.Load(at + 4u) >> 16));
+    had.y = min(had.y, 512.0) * HINT_KEEP;
+    float many = had.y + float(found.y), mean = many > 0.0 ? (had.x * had.y + float(found.x) / 8.0) / many * (step_ * step_) : 0.0;
+    if (!isfinite(mean)) { mean = 0.0; many = 0.0; }
+    uint side = head.z >= HINT_NEW ? head.z & 7u : head.z >> 29, slot;
+    float faces = hintFaces(hintWay(lane, 0.5), sideWay(side));
+    float4 told_ = WaveActiveSum(float4(mean * min(many, 1.0), min(many, 1.0), many, faces));
+    uint2 came_ = WaveActiveSum(uint2(found.y, goesUp(lane) ? found.y : 0u));
+    if (lane == 0u) gsWaves[0] = gsWaves[1] = 0u;
+    world.Store2(new_, 0u);
+    world.Store(at + 4u, f32tof16(min(mean, 60000.0)) | f32tof16(min(many, 60000.0)) << 16);
     GroupMemoryBarrierWithGroupSync();
-    if (!now) return;
+    if (WaveIsFirstLane()) { InterlockedAdd(gsWaves[0], 1u, slot); gsTold[slot] = told_; gsCame[slot] = came_; }
+    GroupMemoryBarrierWithGroupSync();
     float2 all_ = 0.0;
-    [loop] for (uint i = 0; i < 64u; i++) all_ += float2(gsTold[i].x * min(gsTold[i].y, 1.0), min(gsTold[i].y, 1.0));
-    float usual = all_.x / max(all_.y, 1e-3);
+    [loop] for (uint i = 0; i < gsWaves[0]; i++) all_ += gsTold[i].xy;
     // Of ways that nothing is known of: what is usual here.
-    world.Store(at, asuint(sqrt(max((gsTold[lane].x * gsTold[lane].y + usual) / (gsTold[lane].y + 1.0), 0.0004 * usual)) + 1e-9));
+    float usual = all_.x / max(all_.y, 1e-3), worth = sqrt(max((mean * many + usual) / (many + 1.0), 0.0004 * usual));
+    world.Store(at, asuint(worth + 1e-9));
+    float worth_ = WaveActiveSum(faces * worth);
+    if (WaveIsFirstLane()) { InterlockedAdd(gsWaves[1], 1u, slot); gsWorth[slot] = worth_; }
+    GroupMemoryBarrierWithGroupSync();
     if (lane == 0u)
     {
         // All that comes to a surface of its side, by what the ways before it are
         // worth: the bound on a ray there ("settle") goes by it.
-        float many = 0.0, worth_ = 0.0, faces_ = 0.0;
-        uint side = head.z >= HINT_NEW ? head.z & 7u : head.z >> 29, came = 0u, rose = 0u;
-        float3 up = sideWay(side);
-        [loop] for (uint j = 0; j < 64u; j++)
-        {
-            float f = hintFaces(hintWay(j, 0.5), up);
-            many += gsTold[j].y; came += gsCame[j]; faces_ += f;
-            if (goesUp(j)) rose += gsCame[j];
-            worth_ += f * sqrt(max((gsTold[j].x * gsTold[j].y + usual) / (gsTold[j].y + 1.0), 0.0004 * usual));
-        }
-        world.Store(OFF_HINT + hint * 16u + 8u, packKnows(many, worth_ / max(faces_, 1e-3), side));
+        told_ = 0.0; came_ = 0u; worth_ = 0.0;
+        [loop] for (uint j = 0; j < gsWaves[0]; j++) { told_ += gsTold[j]; came_ += gsCame[j]; worth_ += gsWorth[j]; }
+        uint came = came_.x, rose = came_.y;
+        world.Store(OFF_HINT + hint * 16u + 8u, packKnows(told_.z, worth_ / max(told_.w, 1e-3), side));
         uint cutAt = OFF_HINT_CUT + hint * 32u;
         uint4 cut = world.Load4(cutAt), kept = head.z >= HINT_NEW ? 0u : world.Load4(cutAt + 16u);
         if (!all(isfinite(asfloat(kept.xyz)))) kept = 0u;
