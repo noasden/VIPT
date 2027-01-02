@@ -1,6 +1,6 @@
 //! What the F1 menu shows of the path tracing, and what it changes.
 
-use super::{CONTROL, Control, WHOLE, again, enabled, folder, hindered};
+use super::{CONTROL, Control, GATHERED, WHOLE, again, enabled, folder, hindered};
 use std::sync::atomic::Ordering::Relaxed;
 
 /// The profiles: a name, a line about it, and what it sets, as `settings.txt` has
@@ -63,7 +63,12 @@ pub fn status() -> Option<Status> {
 }
 
 /// How far over the picture the two halves meet while they are side by side, 0 to 1 (`edgeOf` in instead.hlsl).
+/// None over the title's own map and menus: no light is gathered for those, and there are no halves. (`running` is still
+/// of the last picture that had some. In milliseconds: longer than a slow frame, or the line would blink.)
 pub fn border() -> Option<f32> {
+    if crate::ngx::clock().saturating_sub(GATHERED.load(Relaxed)) > 400 {
+        return None;
+    }
     let split = CONTROL.lock().unwrap_or_else(|e| e.into_inner()).split;
     let [wide, ..] = crate::ngx::sizes().filter(|s| s[0] > 0)?;
     let edge = (split * wide as f32) as u32 & !7;

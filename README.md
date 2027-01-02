@@ -2,7 +2,7 @@
 
 **ReSTIR, path guiding, light cache and Ray Reconstruction: path tracing integration for GTAVI**
 
-[Download](https://github.com/noasden/VIPT/releases/latest) · [Install](#install) · [What's new](#whats-new-in-042) · [Compatibility](docs/COMPATIBILITY.md) · [Known issues](docs/KNOWN_ISSUES.md) · [Technical overview](docs/TECHNICAL.md) · [Report a problem](https://github.com/noasden/VIPT/issues)
+[Download](https://github.com/noasden/VIPT/releases/latest) · [Install](#install) · [What's new](#whats-new-in-043) · [Compatibility](docs/COMPATIBILITY.md) · [Known issues](docs/KNOWN_ISSUES.md) · [Technical overview](docs/TECHNICAL.md) · [Report a problem](https://github.com/noasden/VIPT/issues)
 
 VIPT replaces the lighting of the console version of the game, on PC, with path tracing: global illumination, sun and lamp shadows, reflections, glass and water are worked out with rays, then cleaned by NVIDIA Ray Reconstruction. It installs into the build you already play on.
 
@@ -34,7 +34,7 @@ AMD and Intel cards, Linux and the Native renderers are not supported.
 
 ## Install
 
-1. Download `VIPT-Mod-0.4.2.zip` from [Releases](https://github.com/noasden/VIPT/releases/latest) and extract it anywhere.
+1. Download `VIPT-Mod-0.4.3.zip` from [Releases](https://github.com/noasden/VIPT/releases/latest) and extract it anywhere.
 2. Close the game. Start **Install VIPT.cmd** and pick the folder of your build, the one with `vodka.exe`, `vodka-continued.exe`, `tequila.exe` or `larp.exe` in it. Or drop that folder on the script.
 3. Start your build as you always do. Check DLSS and Ray Reconstruction in F10, then press F1.
 
@@ -62,7 +62,16 @@ One extraction does for several builds: do step 2 once for each. The build's own
 
 Start with **Normal**, the one that was tested the most. VIPT changes none of the build's settings.
 
-## What's new in 0.4.2
+## What's new in 0.4.3
+
+- **Much less flicker at night:** no more pale patches that come and go on walls, floors and piers, and light tubes that hold still.
+- **No more steps of light and black squares** on awnings and cloth beside a lamp.
+- **Distant trees in reflections are the real trees**, with their colours and the holes in their crowns, instead of plain green shapes.
+- **Water at night shows the far shore again.**
+- **Plants on walls** some way off are shaded like the rest, and no light comes through the walls of a car park any more.
+- **About the same speed as 0.4.2.**
+
+## New in 0.4.2
 
 - **Crisp lamp shadows.** The game has a size of its own for the shadows of each lamp, and VIPT now uses it. Before, many shadows indoors were a blur.
 - **Shadows where things touch:** small things such as tools and cups have theirs right at the table, without a line of light in between.
@@ -106,8 +115,9 @@ DLSS Quality keeps finer shadows than Balanced. More figures, and what fits in h
 There are still bugs. **All feedback and bug reports are welcome**, even for something small: open an [issue](https://github.com/noasden/VIPT/issues).
 
 - Sunlight through a window can show grain, and some of its shadows can shift between two shapes.
-- The shade of distant trees and of plants on facades is paler than in the original.
-- Stickers and paint on walls are missing from reflections, and distant plants are simpler there.
+- The shade of distant trees can be paler than in the original.
+- Stickers and paint on walls are missing from reflections where they are not on screen too, and small distant plants are simpler there.
+- Driving fast at night, squares of light or shade can show for a moment on the seats or on the road beside the car.
 - The shade of power lines can look dashed, as in the original.
 - Video memory is nearly full on 8 GB cards. The first start, and a change of DLSS mode, can freeze the picture for a moment.
 

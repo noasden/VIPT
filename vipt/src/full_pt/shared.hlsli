@@ -9,6 +9,7 @@
 //  384 counters (32 dwords)
 //  512 lamp mask (8 dwords)
 //  320 cloud shadow: three rows, 368 two constants, valid; 380 at the camera
+//  860 the picture of how the title's surfaces gleam; 940 the one with what they shine with
 //  912 the sun pass's camera (absolute); 928 what woods far off leave of the light; 984.. how much the light changes, 996
 //  for how many frames it may be remembered; 1008 the title's own constants
 // 1024 sky, 32x32 octahedral, rgb half
@@ -54,8 +55,16 @@ bool transmitsLight(uint stencil, uint gi)
 // and the second layer's normal as the title packs it (24); the title's cone
 // (8 bits each), then the second layer's roughness (7) and whether there is one
 // (car paint under its varnish). Without one those 7 say how much of the light woods
-// far off take ("woods").
+// far off take ("woods"), and where that layer's normal would be lies the title's own word
+// for what the thing is (its stencil, 8 bits: "isPlant", "letsThrough").
 #define OFF_FG 65536u
+// Low three bits 3: a plant, its pot too (0 things, 1 people, 2 vehicles, 4 the ground). Bit 3: the title
+// lights it through from behind itself, leaves and curtains ("paint" takes it off lampshades). Both hold for the pixel: a pane of
+// plastic or an awning has the matter of leaves, and lies beside them in the picture.
+uint stencilOf(uint4 g) { return (g.w >> 31) != 0u ? 0u : (g.z >> 8) & 255u; }
+bool plantStencil(uint stencil) { return (stencil & 7u) == 3u; }
+bool isPlant(uint4 g) { return plantStencil(stencilOf(g)); }
+bool letsThrough(uint4 g) { return (stencilOf(g) & 8u) != 0u; }
 // 8 bytes: the light on the pixel, 1 on people; read again in the next frame.
 #define OFF_LIGHT (OFF_FG + PIXELS * 16u)
 // (No picture of the usual sizes gets to the end of the surfaces: 4 MB and 4 KB there for
@@ -91,8 +100,14 @@ uint lampMark(uint w12, uint w16, uint w24, uint w28, uint w44)
 // under water, its share in bounced light (half) above; 4: what makes its
 // highlight of its light; 8: how large it is for that (half), how much it
 // roughens (8 bits), how far its cone starts behind it (8 bits); from 16 the
-// planes, from the lamp's place.
+// planes, from the lamp's place; from 208 the title's own picture of what the lamp
+// sees ("shadeKeep", "titleShade"): its view (27 bits), 1 << 27 a single picture and
+// not six, 1 << 28 two sides of the six in each, 1 << 31 there is one; then its place from
+// the camera, its three axes (nine halves), how its shade ends with distance (half);
+// its depth of a metre and where that begins; the other half of that end, and how soft it is.
+#define LAMP_VIEW 208u
 #define LAMP_PLAIN 4096u // in the first word: the lamp throws no shadow in the title
+#define LAMP_OTHER 8192u // there too: its number in the title's list was another lamp's in the last frame
 #define OFF_CLIP (OFF_FINE + FINE_N * FINE_N * 8u)
 // The light in the haze: a header of 64 bytes (tick, which half is the newest,
 // strength), then twice FOG_X x FOG_Y x FOG_Z cells of 8 bytes, seen from the
@@ -203,12 +218,15 @@ uint stuffAt(uint index) { return OFF_STUFF + index * 4u; }
 #define OFF_HINT_UP (OFF_HINT_SKY + HINTS * 4u)
 #define HINT_UP_LEAST 16u
 #define HINT_UP_KNOWN 0x10000u
+// How much comes to a hint's place beside what is cut, 8 bytes: what this frame found, and the mean.
+#define OFF_HINT_KEPT (OFF_HINT_UP + HINTS * 8u)
 // Which lamps are seen from each tile of 8 x 8, this frame's and the last's: 2 x 16
 // bytes (tick, size of the picture), at 256 for each tile twice SEEN_N x 8 bytes.
 // A lamp's number (8 bits), how much of it is seen (12), at least so much around
-// too (12); from how many rays (8), how much light it could bring (half, above).
+// too (12); from how many rays (8), how much light it has where a ray last got there, if
+// that is rare ("seenMost", 8), how much light it could bring (half, above).
 #define SEEN_N 16u
-#define OFF_SEEN (OFF_HINT_UP + HINTS * 8u)
+#define OFF_SEEN (OFF_HINT_KEPT + HINTS * 8u)
 uint seenAt(uint2 tile, uint width, uint side) { return OFF_SEEN + 256u + ((tile.y * ((width + 7u) >> 3) + tile.x) * 2u + side) * SEEN_N * 8u; }
 // The bounced light of each tile of 8 x 8 as a whole, 48 bytes: this frame's and the
 // last's (light and for how many frames, halves; depth; which way it faces), then
@@ -302,7 +320,10 @@ uint penKey(uint level, int3 c)
     x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu;
     return (x ^ (x >> 16)) | 1u;
 }
-#define OFF_END (OFF_LOT + 64u + 2u * PENS * PEN_SIZE + 2u * LOTS * LOT_SIZE)
+// What the bound on rare bright finds takes away from what places mirror, 32 bytes a hint: this frame's
+// sum (3), that of what it left, of how many; then the means, in halves: what it took (3), what it left, of how many.
+#define OFF_HINT_GLOSS (OFF_LOT + 64u + 2u * PENS * PEN_SIZE + 2u * LOTS * LOT_SIZE)
+#define OFF_END (OFF_HINT_GLOSS + HINTS * 32u)
 float fogDepth(float k) { return FOG_NEAR * pow(FOG_FAR / FOG_NEAR, k / float(FOG_Z)); }
 float fogSlice(float z) { return float(FOG_Z) * log2(max(z, FOG_NEAR) / FOG_NEAR) / log2(FOG_FAR / FOG_NEAR); }
 // 9216: 32 dwords, the title's lamps taken over; 9344 count and 64 marks of the

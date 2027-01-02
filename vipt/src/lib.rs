@@ -14,6 +14,7 @@ mod maps;
 mod names;
 mod ngx;
 mod numbers;
+mod pads;
 mod part;
 mod root;
 mod rt;
@@ -107,6 +108,7 @@ unsafe extern "system" fn DllMain(module: HINSTANCE, reason: u32, _: *mut c_void
     let _ = FOLDER.set(folder);
     let host = std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_default();
     let (device, denoiser) = (watch::begin(), ngx::begin());
+    pads::begin();
     tracing::info!(version = env!("CARGO_PKG_VERSION"), host, device, denoiser, "VIPT is loaded");
     1
 }

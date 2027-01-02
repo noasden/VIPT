@@ -190,7 +190,8 @@ void putLight(uint3 id : SV_DispatchThreadID)
     if (gi & 8u)
     {
         float3 behind = tight ? unpack9e5(asuint(thruPacked[id.xy].x)) : thruFloat[id.xy].rgb;
-        if (transmitsLight(sorts.Load(int3(id.xy, 0)).y, gi)) world.Store(OFF_LEAF + ((id.y >> 3) * ((full.x + 7u) >> 3) + (id.x >> 3)) * 4u, world.Load(0));
+        uint stencil = sorts.Load(int3(id.xy, 0)).y;
+        if (transmitsLight(stencil, gi) && plantStencil(stencil)) world.Store(OFF_LEAF + ((id.y >> 3) * ((full.x + 7u) >> 3) + (id.x >> 3)) * 4u, world.Load(0));
         uint v = skin ? 0xffffffffu : beside;
         // Not known before this frame: about what comes to its front.
         float3 far_ = v != 0xffffffffu ? unpack9e5(v) * woods : cut() & 5u ? 0.6 * ours : behind;
@@ -508,14 +509,19 @@ void lampsSame(uint3 id : SV_DispatchThreadID)
     if (id.x >= min(world.Load(76), 256u)) return;
     uint a = OFF_LAMP + id.x * LAMP_SIZE, v = world.Load(a + 76u), count = min(world.Load(OFF_PATH + 396u), 256u);
     float3 p = asfloat(world.Load3(a)) + asfloat(world.Load3(80));
-    bool gone = false, same = false, plain = false;
-    [loop] for (uint k = 0; k < count && !same; k++)
+    // (Of tubes alike the nearest one tells: which of them comes first there changes from frame to frame,
+    // and with it whether this one throws a shadow.)
+    bool gone = false, plain = false;
+    float nearest = 1e9;
+    [loop] for (uint k = 0; k < count; k++)
     {
         uint4 g = world.Load4(OFF_GONE + k * 16u);
         float away = distance(asfloat(g.xyz), p);
-        same = (g.w & ~3u) == (v & ~3u) && away < SAME_LAMP;
-        if (same || (away < 0.1 && !gone)) plain = (g.w & 1u) != 0u;
-        gone = gone || same || away < 0.1;
+        bool same = (g.w & ~3u) == (v & ~3u) && away < SAME_LAMP;
+        if (!same && !(away < 0.1)) continue;
+        if (!same) away += SAME_LAMP;
+        if (away < nearest) { nearest = away; plain = (g.w & 1u) != 0u; }
+        gone = true;
     }
     world.Store(a + 76u, gone ? v & ~2u : v | 2u);
     if (plain) world.Store(OFF_CLIP + id.x * 256u, world.Load(OFF_CLIP + id.x * 256u) | LAMP_PLAIN);

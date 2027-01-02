@@ -15,7 +15,16 @@ Normal profile, without frame generation, camera at rest.
 
 The places differ from line to line, so the lines do not compare the builds. At the same place VIPT costs about the same on VODKA, vodka-continued and LMB. Tequila's frame rate is uneven, with or without VIPT.
 
-**0.4.2 against 0.4.1:** the time of a whole frame, on an RTX 3060 Ti at 1440p DLSS Quality with VODKA 0.9.2, Normal, camera still, the two taking turns in one session. The differences are no larger than those between two runs of the same version.
+**0.4.3 against 0.4.2:** the time of a whole frame, on an RTX 3060 Ti at 1440p DLSS Quality with VODKA 0.9.2, Normal, camera still, the two taking turns in one session. About the same speed.
+
+| Place | 0.4.2 | 0.4.3 |
+|---|---|---|
+| Forest by day | 56.4 ms | 56.6 ms |
+| Neon street at night | 71.4 ms | 71.3 ms |
+| Hotel lobby at night | 66.2 ms | 65.2 ms |
+| Bay at night | 48.3 ms | 47.7 ms |
+
+**0.4.2 against 0.4.1:** measured the same way, in another session. The differences are no larger than those between two runs of the same version.
 
 | Place | 0.4.1 | 0.4.2 |
 |---|---|---|

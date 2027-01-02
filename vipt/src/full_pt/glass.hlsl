@@ -52,6 +52,10 @@
 #ifndef WATER_FLOOR
 #define WATER_FLOOR 0.2
 #endif
+// How fast, a metre, what is seen in the water becomes its own light and not the ground's.
+#ifndef WATER_BODY
+#define WATER_BODY 3.0
+#endif
 #ifndef WATER_CREST
 #define WATER_CREST 0.8
 #endif
@@ -200,17 +204,19 @@ float3 watery(Pixel s, float3 light)
 // What lies under the water: a ray of its own goes there, and the water takes the
 // more of it the longer the way is, red first. "part" is how much of the title's
 // water that stands for.
-float3 under(Pixel s, uint index, out float part)
+// (First whether there is such a ray and which way it goes, "deep_" being how deep the ground is; then what it found.)
+bool looksUnder(Pixel s, uint index, out float3 d, out float deep_)
 {
-    part = 0.0;
     // (the picture knows how far the ground is: too deep is not worth a ray)
     float ground = asfloat(world.Load(OFF_FG + index * 16u)), long_ = length(s.p) / s.z;
-    float deep_ = (ground - s.z) * long_;
-    if (!(ground > s.z) || deep_ > 4.0 || s.z > 60.0 || WATER_SEE <= 0.0) return 0.0;
+    deep_ = (ground - s.z) * long_;
     // As good as straight on, as the title has it: legs would be seen twice else.
-    float3 d = normalize(-s.back - float3(s.n.xy, 0.0) * 0.15), face;
-    float away;
-    float3 light = follow(s.p + d * (0.01 + 0.001 * s.z), d, 0.0, WATER_CONE, away, face);
+    d = normalize(-s.back - float3(s.n.xy, 0.0) * 0.15);
+    return ground > s.z && !(deep_ > 4.0) && !(s.z > 60.0) && WATER_SEE > 0.0;
+}
+float3 under(Pixel s, float3 d, float deep_, float3 light, float away, out float part)
+{
+    part = 0.0;
     if (!(away > 0.0) || away > 6.0) return 0.0;
     float3 left = exp(-(WATER_TAKES + WATER_MURK) * (away * (1.0 + max(-d.z, 0.0))));
     float fade = WATER_SEE * (1.0 - smoothstep(2.0, 4.0, deep_)) * (1.0 - smoothstep(30.0, 60.0, s.z)) * (1.0 - fresnel(s.nv)) * (1.0 - smoothstep(0.15, 0.35, s.rough)); // (foam is rough)
@@ -285,6 +291,15 @@ float drowned(Pixel s, inout float open_)
     float lit = lerp(clamp(0.85 + WATER_RIPPLE * (dot(s.n, l) / max(l.z, 0.25) - 1.0), WATER_FLOOR, 1.0), 1.0, foamy(s));
     return 1.0 - part * (1.0 - lit);
 }
+// How much of the light that comes out of the water is the water's own. Where it is shallow the ground's shows
+// through, and that has its shadow already: darkened once more, the water began with a line along the shore.
+// (The ground is the last frame's: as the camera moves it lies a little before the water at its edge, and that
+// is shallow too. With none there, or something else far before it, all is the water's.)
+float ownLight(Pixel s, uint index)
+{
+    float ground = asfloat(world.Load(OFF_FG + index * 16u));
+    return ground > 0.9 * s.z ? 1.0 - exp(-WATER_BODY * max(ground - s.z, 0.0) * length(s.p) / s.z) : 1.0;
+}
 #endif
 [RootSignature(RS)]
 [numthreads(64, 1, 1)]
@@ -321,9 +336,25 @@ void glassTrace(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
 #ifndef WATER
             gSea = true;
 #endif
-            float3 light = follow(s.p + s.n * (0.004 + 0.0006 * s.z), d, 0.0, spread, away, face);
 #ifdef WATER
-            if (lum(gLitThere) > 0.5 * lum(light)) gLitThing = LIT;
+            // Its two ways, what it mirrors and the ground below, go through one and the same loop: all that
+            // a way may meet is most of this program, and it held that twice.
+            float3 light = 0.0, seen = 0.0, down;
+            float deep_, far = 0.0;
+            bool looks = looksUnder(s, index, down, deep_);
+            [loop] for (uint turn = 0u; turn < (looks ? 2u : 1u); turn++)
+            {
+                bool below = turn != 0u;
+                float its;
+                float3 came = follow(s.p + (below ? down * (0.01 + 0.001 * s.z) : s.n * (0.004 + 0.0006 * s.z)), below ? down : d, 0.0, below ? WATER_CONE : spread, its, face);
+                if (below) { seen = came; far = its; break; }
+                light = came; away = its;
+                if (lum(gLitThere) > 0.5 * lum(light)) gLitThing = LIT;
+            }
+#else
+            float3 light = follow(s.p + s.n * (0.004 + 0.0006 * s.z), d, 0.0, spread, away, face);
+#endif
+#ifdef WATER
             light = watery(s, light * (1.0 - WATER_SHADE * hollow * (1.0 - foamy(s))));
 #else
             light = bounded(light, clampMax * gLevel / max(gCam.exposure, 1e-20));
@@ -332,11 +363,11 @@ void glassTrace(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
             // (one pixel of two in turn: its neighbours know the rest)
             uint dark = 0u;
             float part;
-            float3 more = under(s, index, part);
+            float3 more = under(s, down, deep_, seen, far, part);
             float open_ = 1.0;
             if (WATER_DARK > 0.0 && ((samples & 3u) > 1u || ((id.x ^ id.y ^ gTurn) & 1u)))
             {
-                dark = 256u | uint(round(saturate(drowned(s, open_) * (1.0 - part)) * 255.0));
+                dark = 256u | uint(round(saturate(lerp(1.0, drowned(s, open_), ownLight(s, index)) * (1.0 - part)) * 255.0));
                 tides(s, open_);
             }
             light += (more + crest(s) * open_) / fresnel(s.nv);

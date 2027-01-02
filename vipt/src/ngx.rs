@@ -48,6 +48,9 @@ unsafe extern "system" fn get(module: HMODULE, name: *const c_char) -> *const c_
             b"NVSDK_NGX_D3D12_ReleaseFeature" => (&RELEASE, release as *const c_void),
             // Some hosts leave NGX to NVIDIA's Streamline, whose plugins find these functions the same way.
             b"slSetD3DDevice" => (&SET_DEVICE, set_device as *const c_void),
+            // Not NVIDIA's, but found the same way: how the host reads its controllers.
+            b"SDL_GetGamepadButton" => (&crate::pads::BUTTON, crate::pads::button as *const c_void),
+            b"SDL_GetGamepadAxis" => (&crate::pads::AXIS, crate::pads::axis as *const c_void),
             _ => return found,
         };
         match keep.compare_exchange(0, found as usize, AcqRel, Acquire) {

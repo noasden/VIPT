@@ -37,7 +37,7 @@ pub fn wants(name: &str) -> Option<&'static str> {
     let hash = name.split(|c: char| !c.is_ascii_hexdigit()).find(|w| w.len() == 16)?;
     // (The builds that find views by number are asked not to hand on raw reflections: lib.rs.)
     let more: &[&str] = if crate::numbers::here() { &KIN } else { &full_pt::RAW };
-    full_pt::PASSES.iter().chain(&SHOWN).chain(more).find(|p| **p == hash).copied()
+    full_pt::PASSES.iter().chain(&SHOWN).chain(more).find(|p| **p == hash).copied().or_else(|| full_pt::sun_trace(hash))
 }
 /// The device is there.
 pub fn ready() {

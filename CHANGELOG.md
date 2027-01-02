@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.4.3
+
+Tested with VODKA 0.9.2, vodka-continued 1.1.5 (Legacy), Tequila 1.1.0 (Classic) and larp-more-better 0.9.1.
+
+**Flicker and dots**
+
+- **Night:** the pale patches that came and went on walls, floors and piers are gone in the places that were checked (#18).
+- **Light tubes built into slats** no longer come and go with the frame (#17).
+- **No more steps of light and black squares on awnings and cloth beside a lamp (#13)**, still or in motion.
+- Dark squiggles in still shade, and blotches on fridges and shelves, are gone.
+
+**Reflections**
+
+- **Water at night shows the far shore again.** Out on a bay, lit towers, bridges and the Ferris wheel were all but missing.
+- **Distant trees in mirrors, windows and water are the real trees**, with their own colours and the holes in their crowns. They were plain green shapes.
+- What the eye sees too takes its paint, dirt, stickers and glow from the picture on screen.
+- Wet lawns shine less white in a storm. They are still brighter than in the original.
+
+**Shadows**
+
+- Plants on walls and on planted car parks some way off are shaded like the rest. They were pale and flat.
+- No light comes through the walls of a car park any more, and distant shadows no longer change when the game swaps a tree or a bin for a simpler one (#3).
+- Things lamps light that the rays' scene lacks keep their shadow (#15, #17).
+- Shallow water is no longer darkened twice.
+
+**Speed**
+
+- About the same as 0.4.2 in the four places measured. The smoothing of light on skin does less work, after a change by tikD1337 (#12).
+
+**Menu**
+
+- The Compare line no longer shows over the pause menu.
+- The game no longer gets the controller while F1 is open. Not tried with a real controller yet.
+
 ## 0.4.2
 
 Tested with VODKA 0.9.2, vodka-continued 1.1.5 (Legacy renderer), Tequila 1.1.0 (Classic renderer) and larp-more-better 0.9.1.

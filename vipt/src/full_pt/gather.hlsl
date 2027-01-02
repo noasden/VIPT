@@ -142,7 +142,7 @@ void gbufferFull(uint3 id : SV_DispatchThreadID)
     float z = linearDepth(id.xy, c8, c68);
     float4 t = normalTex.Load(int3(id.xy, 0));
     uint at = OFF_FG + (id.y * f.x + id.x) * 16u;
-    world.Store3(at, uint3(asuint(z), z > 0.0 ? packNormal(decodeOct24(t.xyz)) : 0u, uint(saturate(t.w) * 255.0 + 0.5)));
+    world.Store3(at, uint3(asuint(z), z > 0.0 ? packNormal(decodeOct24(t.xyz)) : 0u, uint(saturate(t.w) * 255.0 + 0.5) | (sorts.Load(int3(id.xy, 0)).y & 255u) << 8));
     // How open the place is: "wideCone" kept it before it changed it.
     uint3 c = uint3(saturate(bentTex.Load(int3(id.xy, 0)).xyz) * 255.0 + 0.5);
     uint cone = (world.Load(OFF_PATH + 392u) & 4u) ? world.Load(at + 12u) & 0xffffffu : c.x | c.y << 8 | c.z << 16;
@@ -166,14 +166,22 @@ void paint(uint3 id : SV_DispatchThreadID)
 {
     uint2 f = world.Load2(16);
     if (any(id.xy >= f.xy) || f.x * f.y > PIXELS) return;
-    uint gi = kinds.Load(int3(id.xy, 0)).y;
-    if ((gi & 8u) == 0u) return;
-    if (transmitsLight(sorts.Load(int3(id.xy, 0)).y, gi))
+    uint gi = kinds.Load(int3(id.xy, 0)).y, stencil = sorts.Load(int3(id.xy, 0)).y;
+    if ((gi & 8u) == 0u)
     {
-        // Leaves and curtains are told before they are lit ("leaves"), not only after
-        // ("putLight"): when the camera turns they come to tiles that had none, and
-        // were lit there for a frame as a wall is, in squares.
-        world.Store(OFF_LEAF + ((id.y >> 3) * ((f.x + 7u) >> 3) + (id.x >> 3)) * 4u, world.Load(0));
+        // A lampshade has the stencil of a curtain, and no light of its own for its far side in the title's
+        // picture: what comes through it goes with the rest ("thinAt"), or the shade around a lit bulb is dark.
+        uint has = OFF_FG + (id.y * f.x + id.x) * 16u + 8u, old;
+        if (stencil & 8u) world.InterlockedAnd(has, ~(8u << 8), old);
+        return;
+    }
+    if (transmitsLight(stencil, gi))
+    {
+        // Leaves are told before they are lit ("leaves"), not only after ("putLight"): when
+        // the camera turns they come to tiles that had none, and were lit there for a frame
+        // as a wall is, in squares. (Of plants alone: the wall beside a curtain or a shirt is
+        // no undergrowth, and lost the shade right behind them in squares of 8 pixels.)
+        if (plantStencil(stencil)) world.Store(OFF_LEAF + ((id.y >> 3) * ((f.x + 7u) >> 3) + (id.x >> 3)) * 4u, world.Load(0));
         return;
     }
     float4 t = layer.Load(int3(id.xy, 0));

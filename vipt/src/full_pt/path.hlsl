@@ -28,8 +28,11 @@ struct Pixel
 };
 float depthAt(int2 q)
 {
-    // Negative coordinates become larger than any supported picture.
-    return any(uint2(q) >= gFull) ? 0.0 : asfloat(world.Load(OFF_FG + (uint(q.y) * gFull.x + uint(q.x)) * 16u));
+    // Negative coordinates become larger than any supported picture. (Something is read beyond the rim too, and
+    // thrown away: asked first whether to read, the card waits for each of several of these by itself.)
+    uint2 c = min(uint2(q), gFull - 1u);
+    float z = asfloat(world.Load(OFF_FG + (c.y * gFull.x + c.x) * 16u));
+    return any(uint2(q) >= gFull) ? 0.0 : z;
 }
 // The normal of the surface as drawn, from the nearer neighbours' places.
 float3 plane(int2 id, float3 p, float z, float3 n)
@@ -51,8 +54,9 @@ float3 plane(int2 id, float3 p, float z, float3 n)
 // their place is known, else what the light pass binds beside its own.
 float roughnessAt(uint2 id, float bound)
 {
-    uint slot = world.Load(868);
-    if (world.Load(896) != 0u && slot != 0u && all(world.Load2(800) == gFull))
+    uint slot = world.Load(868), there = world.Load(896);
+    uint2 size = world.Load2(800);
+    if (and(and(there != 0u, slot != 0u), all(size == gFull)))
     {
         Texture2D<float4> t = ResourceDescriptorHeap[slot];
         return saturate(1.0 - t.Load(int3(id, 0)).x);
@@ -90,7 +94,15 @@ float stretch(Pixel s, float alpha, float3 d)
     [branch] if (s.much == 0.0) return sqrt(alpha * alpha * (1.0 - c * c) + c * c);
     return length(float3(eachWay(s, alpha) * float2(dot(s.t, d), dot(cross(s.t, s.n), d)), c));
 }
-float shadowing(Pixel s, float3 d) { float c = max(dot(d, s.n), 1e-4); return 2.0 * c / (c + stretch(s, s.alpha, d)); }
+// Of what a rough ground mirrors, how much its own bumps let by: they are in its relief alone, no ray meets them.
+// Lawns and mud after rain shone white with the bright sky at the horizon, which each tuft hides from the next.
+float reliefLets(Pixel s, float3 d)
+{
+    float tilt = max(dot(s.n, s.g), 0.1), low = max(dot(d, s.g), 1e-3);
+    float slope = max(sqrt(saturate(1.0 - tilt * tilt)) / tilt - 0.12, 0.0), up = low / sqrt(max(1.0 - low * low, 1e-4));
+    return s.person ? 1.0 : 2.0 / (1.0 + sqrt(1.0 + slope * slope / (up * up)));
+}
+float shadowing(Pixel s, float3 d) { float c = max(dot(d, s.n), 1e-4); return reliefLets(s, d) * 2.0 * c / (c + stretch(s, s.alpha, d)); }
 float facets(Pixel s, float alpha, float3 h)
 {
     float c = dot(s.n, h);
@@ -209,21 +221,46 @@ float3 hairColour(float3 p)
     }
     return n > 0.0 ? clamp(sum / n, 0.01, 0.6) : float3(0.08, 0.055, 0.04);
 }
+// The places that are looked at along such a stretch, as the picture has them: across, down, how deep.
+struct Along
+{
+    float3 from, way;
+    float far, u;
+    // The pixel of one of them (false: it shows nowhere, and "at" is any).
+    bool pixel(uint i, out float t, out float deep, out uint at)
+    {
+        float k = (float(i) + u) / 8.0;
+        t = far * k * sqrt(k) + 0.004;
+        float3 p = from + way * t;
+        deep = p.z;
+        float2 uv = p.xy / max(deep, 0.05) * 0.5 + 0.5;
+        uint2 q = min(uint2(saturate(uv) * float2(gFull)), gFull - 1u);
+        at = q.y * gFull.x + q.x;
+        return and(deep > 0.05, and(all(uv >= 0.0), all(uv < 1.0)));
+    }
+};
 bool among(Pixel s, float3 o, float3 d, float u, out uint at)
 {
-    float far = plantsReach * clamp(0.06 * s.z, 0.3, 1.5);
-    at = 0u;
-    [loop] for (uint i = 0; i < 8u; i++)
+    Along a = { float3(dot(o, gX), -dot(o, gY), dot(o, gZ)), float3(dot(d, gX), -dot(d, gY), dot(d, gZ)), plantsReach * clamp(0.06 * s.z, 0.3, 1.5), u };
+    // All the depths are asked for at once: one by one each was waited for, and hardly any way has something before it.
+    bool shows[8], on = true;
+    float t[8], c[8], there[8];
+    uint may = 0u, i;
+    [unroll] for (i = 0u; i < 8u; i++) { shows[i] = a.pixel(i, t[i], c[i], at); there[i] = asfloat(world.Load(OFF_FG + at * 16u)); }
+    [unroll] for (i = 0u; i < 8u; i++)
     {
-        float k = (float(i) + u) / 8.0, t = far * k * sqrt(k) + 0.004;
-        float3 p = o + d * t;
-        float c = dot(p, gZ);
-        if (c <= 0.05) return false;
-        float2 uv = float2(dot(p, gX), -dot(p, gY)) / c * 0.5 + 0.5;
-        if (any(uv < 0.0) || any(uv >= 1.0)) return false;
-        uint2 q = min(uint2(uv * float2(gFull)), gFull - 1u);
-        float gap = c - depthAt(int2(q));
-        if (gap > 0.006 + 0.0025 * s.z && gap < 0.12 + 0.25 * t + 0.004 * s.z) { at = q.y * gFull.x + q.x; return depthAt(int2(q)) > 0.0; }
+        float gap = c[i] - there[i];
+        on = and(on, shows[i]); // (out of the picture it ends)
+        may |= and(and(on, there[i] > 0.0), and(gap > 0.006 + 0.0025 * s.z, gap < 0.12 + 0.25 * t[i] + 0.004 * s.z)) ? 1u << i : 0u;
+    }
+    // (Plants alone: the rays meet all else by themselves. A shirt, a box or a chair darkened the wall
+    // behind it up to 30 cm around what the picture shows of them, and that moved with the eye.)
+    [loop] while (may)
+    {
+        float t_, c_;
+        a.pixel(firstbitlow(may), t_, c_, at);
+        if (isPlant(uint4(0u, 0u, world.Load2(OFF_FG + at * 16u + 8u)))) return true;
+        may &= may - 1u;
     }
     return false;
 }
@@ -334,6 +371,72 @@ float3 varnish(Hit h, float3 d, float3 a, float2 finish)
     if (c.known) light += f * b * INV_PI * c.all;
     return light;
 }
+// What a mirror shows, the eye often sees as well, and there the title's own pictures of its surfaces
+// have all that no record tells: stickers, letters, dirt. What a place is made of, never how it is lit.
+// Returns how far they count, by degrees: cut off at once it came and went with the camera. "before":
+// how far what they have there lies before the place that was hit, "edge" how well the eye sees that way.
+float pictured(Hit h, float foot, float spread, out uint2 q, out float before, out float edge)
+{
+    q = 0u; before = edge = 0.0;
+    // (The glass and the water come before "begin", which clears what it reads, and at night before anything
+    // names the title's pictures: they are where they were the frame before.)
+    if ((world.Load(896) | (EARLY ? world.Load(808) : 0u)) == 0u || any(world.Load2(800) != gFull)) return 0.0;
+    gSlots = world.Load4(864); gView8 = asfloat(world.Load4(816));
+    if (any(gSlots.xy - 1u >= 999998u)) return 0.0;
+    if (!any(gZ != 0.0)) axes(gCam);
+    float c = dot(h.position, gZ);
+    if (c <= 0.1) return 0.0;
+    float2 uv = (float2(dot(h.position, gX), -dot(h.position, gY)) + (rnd2() - 0.5) * foot) / c * 0.5 + 0.5, rim = min(uv, 1.0 - uv);
+    if (!(min(rim.x, rim.y) > 0.0)) return 0.0;
+    q = min(uint2(uv * float2(gFull)), gFull - 1u);
+    float z = sunDepth(q);
+    if (z <= 0.0) return 0.0;
+    before = c - z;
+    edge = saturate(20.0 * min(rim.x, rim.y)) * saturate((0.1 - spread) / 0.05);
+    return edge * saturate(2.0 - 2.0 * abs(before) / (0.02 + 0.012 * c)) * saturate(4.0 * dot(sunNormal(q), h.normal) - 2.0);
+}
+// The colour of a place as those pictures have it, and how much of it is metal.
+void asDrawn(uint2 q, float sure, inout float3 a, inout float metal)
+{
+    uint2 slot = uint2(world.Load(892), world.Load(860));
+    if (any(slot - 1u >= 999998u)) return;
+    Texture2D<float4> colours = ResourceDescriptorHeap[slot.x], gleams = ResourceDescriptorHeap[slot.y];
+    float4 c = colours.Load(int3(q, 0));
+    uint kind = uint(255.0 * c.w) & 31u;
+    if (kind == 6u) return; // hair
+    float3 f = gleams.Load(int3(q, 0)).xyz;
+    f *= f; f *= 2.0 - f;
+    if (kind == 19u || kind == 21u || kind == 22u) f = f.xxx;
+    // A metal is black in the first: its colour is that of what it mirrors.
+    float much = max(f.x, max(f.y, f.z)) - 0.08, part = saturate(much / max(much + max(c.x, max(c.y, c.z)), 1e-3));
+    a = lerp(a, clamp(c.rgb + f * part, 0.01, 0.9), sure);
+    metal = lerp(metal, part, sure);
+}
+// What shines at a place right now, as the title keeps it with its surfaces (kind 4: three times nine
+// bits and how often to double them, exposed). For signs whose bulbs go on and off in turn, which we
+// only know lit, and for what shines by a material we do not know. (Off only once one of them was seen
+// lit there, 980: a build may draw them some other way, and all were dark in mirrors.)
+static float3 gAt = 0.0;
+float3 shining(uint2 q, float sure, float before, float edge, float3 light)
+{
+    uint2 slot = uint2(world.Load(892), world.Load(940));
+    uint number = gHead.x >> 22;
+    bool turns = inRow(number);
+    if (!gKnown || (mode & 8u) == 0u || any(slot - 1u >= 999998u)) return light;
+    // A tube that the rays' scene has not stands before the plate the way ends on.
+    // (Far off the walls the rays meet are plainer than those one sees, and lie a little before or behind them.)
+    float loose = 0.012 * max(dot(gAt, gZ) - 25.0, 0.0);
+    bool tube = before > -loose && before < 0.3 + loose && (sure <= 0.0 || loose > 0.0) && absent(world.Load(OFF_SUN + (q.y * gFull.x + q.x) * 4u));
+    if (!tube && (sure <= 0.0 || (!turns && (glowRow(number) >= 0 || roomRow(number) >= 0)))) return light;
+    Texture2D<float4> colours = ResourceDescriptorHeap[slot.x], more = ResourceDescriptorHeap[slot.y];
+    uint kind = uint(255.0 * colours.Load(int3(q, 0)).w) & 31u;
+    if (kind != 4u) return turns && !tube && kind == 0u && world.Load(980) == 1u ? light * (1.0 - sure) : light;
+    if (turns && !tube) world.Store(980, 1u);
+    uint4 b = uint4(round(255.0 * saturate(more.Load(int3(q, 0)))));
+    uint v = b.x | b.y << 8 | b.z << 16 | b.w << 24;
+    float3 now = float3(uint3(v, v >> 9, v >> 18) & 510u) * exp2(float(int(v >> 27) - 24)) / max(gCam.exposure, 1e-20);
+    return tube ? light + now * edge : lerp(light, now, sure);
+}
 // What water shows to whoever looks at it in a mirror: the sky and what stands around it, off its
 // waves; the ground where it is shallow; its own colour where it is deep. "there": it was met. If
 // not it is the sea beyond all that the rays' scene holds, and only the sky is over it.
@@ -422,8 +525,15 @@ bool meet(Hit h, float3 d, uint b, float spread, inout float3 through, inout flo
     float3 a = albedo(h, foot, what), came = through;
     bool painted_ = gVarnish && FIRST(b) && spread < 0.1;
     float2 finish = gFinish;
+    uint2 spot = 0u;
+    float before = 0.0, edge = 0.0, sure = 0.0;
+    if (FIRST(b) && spread < 0.1 && !gCut && gHead.x >> 22 != 84u) sure = pictured(h, foot, spread, spot, before, edge);
+    if (sure > 0.0) asDrawn(spot, sure, a, finish.x);
     gRooms = FIRST(b) ? saturate((0.12 - spread) / 0.03) : 0.0;
-    light += through * glow(h, d, foot);
+    float3 own = glow(h, d, foot);
+    gAt = h.position;
+    if (edge > 0.0) own = shining(spot, sure, before, edge, own);
+    light += through * own;
     // A wide way that went farther than a cell is large takes all the light
     // the cache has there. In corners, and where a mirror shows more than
     // the cells do, it looks itself for the sun and the lamps and goes on.
@@ -500,12 +610,14 @@ bool onward(Hit h, uint b, float spread, inout float3 through, inout float3 ligh
         // A cell alone is worth a few rays: those around know as much.
         float3 t_, k_, all_ = l.rest; float n_ = l.known ? 1.0 : 0.0;
         frame(h.normal, t_, k_);
-        [unroll] for (uint i = 0u; i < 4u; i++)
+        // (All four are looked for together, then what they know is read together.)
+        uint around[4], i;
+        [unroll] for (i = 0u; i < 4u; i++)
         {
             float2 u = (rnd2() - 0.5) * 3.0 * size;
-            Lit q = cellLight(cellAt(h.position + gCam.position + t_ * u.x + k_ * u.y, h.normal, size, level, false));
-            if (q.known) { all_ += q.rest; n_ += 1.0; }
+            around[i] = cellFind(cellKey(h.position + gCam.position + t_ * u.x + k_ * u.y, h.normal, size, level));
         }
+        [unroll] for (i = 0u; i < 4u; i++) { Lit q = cellLight(around[i]); all_ += q.known ? q.rest : 0.0; n_ += q.known ? 1.0 : 0.0; }
         if (n_ > 0.0) { light += through * INV_PI * all_ / n_; return false; }
     }
     // Dark surfaces send little on: fewer paths go on from them, each for more.
@@ -525,6 +637,9 @@ float3 throughFigure(Hit h)
     {
         float3 l; float dist;
         uint i = world.Load(figureAt(k));
+        // (Most stand too far off: where they are says so, before all the rest of them is read.)
+        float3 off = lampA(i).xyz - h.position;
+        if (lampC(i).y != 2u && dot(off, off) >= FIGURE_WIDE * FIGURE_WIDE) continue;
         if (i < world.Load(OFF_FAR + 4u) && (world.Load(OFF_LAMP + i * LAMP_SIZE + 76u) & 1u)) continue; // (those of vehicles)
         float3 v = lampLight(i, h.position, -h.normal, l, dist);
         if (dist < FIGURE_WIDE && any(v > 0.0) && all(isfinite(v)) && onFigure(h.position + l * dist, -l, dist)) e += v;
@@ -718,6 +833,16 @@ groupshared uint2 gsRec[SEEN_N];
 groupshared uint gsRecAt[SEEN_N]; // which of our lamps
 float seenMean(uint2 e) { return float((e.x >> 8) & 4095u) / 4095.0; }
 float seenSure(uint2 e) { return smoothstep(0.85, 0.97, float(e.x >> 20) / 4095.0) * saturate((float(e.y & 255u) - 12.0) / 24.0); }
+// Of a lamp that hardly ever gets here (through a gap, past an edge): how much of its light goes by the
+// share the last frames saw of it, not by the one ray in hundreds that gets there. That one lit a single
+// pixel as if nothing stood in the way, and Ray Reconstruction made a pale stain of it for a frame.
+// (Not before it is known how bright that lamp is where it gets to, if it ever did: "seenMost".)
+float seenMost(uint2 e) { return exp2(float((e.y >> 8) & 255u) * 0.25 - 32.0); }
+float seenRare(uint2 e)
+{
+    float v = seenMean(e);
+    return v > 0.0 && !(e.y & 65280u) ? 0.0 : (1.0 - smoothstep(0.006, 0.02, v)) * saturate((float(e.y & 255u) - 24.0) / 24.0);
+}
 // How often a ray has to ask for it.
 float seenNeed(uint2 e)
 {
@@ -829,12 +954,13 @@ float thinAt(uint index)
 }
 bool thinEnough(float thin) { return thin > 0.05; }
 // Whether that is a leaf (of what "thinAt" finds thin), and how sure that is: 0 to 1. "sort":
-// it is of the two sorts of matter that leaves are in.
+// it is of the two sorts of matter that leaves are in. The title keeps awnings, flags and blown up
+// toys in them too: a yellow awning with its lamps behind it was green.
 float leafShare(uint index, out bool sort)
 {
     uint stuff = world.Load(stuffAt(index)) & 0x7fffffu, sure = stuff & STUFF_LEAF;
     sort = (stuff & ~STUFF_LEAF) == 32u << 16 && sure > 0u;
-    return sort ? float(sure - 1u) / float(STUFF_LEAF - 1u) : 0.0;
+    return sort && isPlant(world.Load4(OFF_FG + index * 16u)) ? float(sure - 1u) / float(STUFF_LEAF - 1u) : 0.0;
 }
 float leafShare(uint index) { bool unused; return leafShare(index, unused); }
 bool leafAt(uint index) { return leafShare(index) > 0.0; }
@@ -854,21 +980,26 @@ float3 leafThrough(float thin) { return throughOf(thin) / 3.0 * float3(0.6, 1.3,
 // side, but for spots where the title's picture of it is thick.
 float3 lampThrough(float thin, float leaf) { return lerp(throughOf(thin).xxx, leafThrough(thin), leaf); }
 float3 dayThrough(float thin, float leaf, bool sort) { return lerp((sort ? lum(leafThrough(thin)) : throughOf(thin)).xxx, leafThrough(thin), leaf); }
-// "asked": how far before the surface its rays start is known already, from
-// the sun's pass or from the one before.
+// Whether the sun's pass has looked for where the rays of the pixels start ("outside"). It came before
+// the frame was counted.
+bool beamsAsked() { return world.Load(OFF_SLOT + 1040u) + 1u == gTick && world.Load(896) == 1u && all(world.Load2(900) == gFull); }
+// "asked": how far before the surface its rays start is known for sure, from a pass of this frame that
+// has seen to every pixel. (Always a plain true or false: where it is true none of the rays that look for
+// that are in the program. They were most of it, and kept most of its room in the card for nothing.)
 Place place(uint2 id, uint index, uint4 g, float z, bool asked)
 {
     Place o;
     Pixel s;
+    uint kept = world.Load(OFF_SUN + index * 4u), stuff = world.Load(stuffAt(index)); // (with the depths around: one wait for all)
     s.green = 0.0; s.z = z; s.n = unpackNormal(g.y); s.p = viewRay(id) * z; s.back = -normalize(s.p);
     s.g = plane(int2(id), s.p, z, s.n);
     s.rough = roughnessAt(id, float(g.z & 127u) / 127.0);
     // Normal maps lean surfaces away from the eye: never quite.
     s.nv = dot(s.n, s.back);
     if (s.nv < 0.02) { s.n = normalize(s.n + s.back * (0.02 - s.nv)); s.nv = max(dot(s.n, s.back), 0.02); }
-    uint kept = world.Load(OFF_SUN + index * 4u);
     Outer outer;
-    if (!unpackOuter(kept, outer) || !asked)
+    bool told = unpackOuter(kept, outer);
+    if (!asked && !(told && beamsAsked()))
     {
         gHere = id;
         outer = outside(s.p, s.g, s.back, z);
@@ -876,10 +1007,11 @@ Place place(uint2 id, uint index, uint4 g, float z, bool asked)
     }
     s.person = outer.person;
     s.from = startOf(outer, s.p, s.g, s.back, z);
-    o.leaf = false; o.sort = false;
-    [unroll] for (uint i = 0; i < 9u; i++) o.leaf = o.leaf || gsLeaf[i];
-    o.leaf = o.leaf && !s.person;
-    // How much this place is among plants, evenly from tile to tile.
+    // (By the pixel, not by its tile: an awning beside a plant or a shirt in the window lost what
+    // comes through it, in black squares.)
+    o.leaf = !s.person && letsThrough(g); o.sort = false;
+    // How much this place is among plants, evenly from tile to tile. ("mix" and "paths" ask for it: the other
+    // passes do without "leaves".)
     float2 inTile = (float2(id & 7u) + 0.5) / 8.0 - 0.5;
     int2 step_ = int2(inTile.x < 0.0 ? -1 : 1, inTile.y < 0.0 ? -1 : 1);
     inTile = abs(inTile);
@@ -891,7 +1023,6 @@ Place place(uint2 id, uint index, uint4 g, float z, bool asked)
     if (o.coat) s.rough = float(g.z & 127u) / 127.0;
     s.alpha = max(s.rough * s.rough, 0.0025);
     s.t = 0.0; s.much = 0.0;
-    uint stuff = world.Load(stuffAt(index));
     if (((stuff >> 23) & 7u) != (gTick & 7u) || !(stuff >> 16)) stuff = 32u << 16;
     float much = (float((stuff >> 16) & 63u) - 32.0) / 32.0;
     if (much != 0.0)
@@ -969,9 +1100,7 @@ void paths(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 grou
     float z = asfloat(g.x);
     if (z > 0.0 && z < farFade)
     {
-        // The sun's pass came before the frame was counted.
-        bool asked = world.Load(OFF_SLOT + 1040u) + 1u == gTick && world.Load(896) == 1u && all(world.Load2(900) == gFull);
-        Place o = place(id.xy, index, g, z, asked);
+        Place o = place(id.xy, index, g, z, false);
         Pixel s = o.s, c = o.c;
         float start = s.person ? 0.03 : 0.0, top = clampMax * gLevel / max(gCam.exposure, 1e-20);
         float3 light = 0, gleam = 0, other = 0;
@@ -1056,7 +1185,7 @@ void paths(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 grou
             if (plants && kind == 0u && among(s, from, d, rnd(), at)) { came = plantLight(at, o.leaf); first = 0.2; its = -d; }
             else came = follow(from, d, begin, spread, first, its);
             // Under low plants it is dark: the bare ground there is not.
-            if (plants && kind == 2u && o.leaf) came *= lerp(1.0, saturate(first / 0.6), saturate(plantsReach));
+            if (plants && kind == 2u && o.leaf && isPlant(g)) came *= lerp(1.0, saturate(first / 0.6), saturate(plantsReach));
             if (!all(isfinite(came))) continue;
             float3 seen = bounded(came * weight, most);
             if (kind == 0u)
@@ -1239,10 +1368,17 @@ void skin(uint3 id : SV_DispatchThreadID)
     shine[0] = unpackHalf4(world.Load2(OFF_GLOW + index * 8u)).rgb;
     if (!all(isfinite(shine[0]))) shine[0] = 0.0;
     glow = lum(shine[0]);
-    [loop] for (uint i = 1u; i < 17u; i++)
+    // Where to look stays a loop: unrolled it was rounded otherwise, and now and then another pixel was taken. What
+    // is found there is not: with fixed places the card keeps it at hand. (By tikD1337.)
+    int2 aside[16];
+    [loop] for (uint at = 0u; at < 16u; at++)
     {
-        float a = turn + 2.39996323 * float(i), r = wide * sqrt((float(i) - 0.5) / 16.0);
-        int2 q = int2(id.xy) + int2(round(float2(cos(a), sin(a)) * r));
+        float a = turn + 2.39996323 * float(at + 1u), r = wide * sqrt((float(at + 1u) - 0.5) / 16.0);
+        aside[at] = int2(round(float2(cos(a), sin(a)) * r));
+    }
+    [unroll] for (uint i = 1u; i < 17u; i++)
+    {
+        int2 q = int2(id.xy) + aside[i - 1u];
         v[i] = 0.0; shine[i] = 0.0;
         if (any(q < 0) || any(q >= int2(gFull))) continue;
         uint j = uint(q.y) * gFull.x + uint(q.x);
@@ -1262,10 +1398,10 @@ void skin(uint3 id : SV_DispatchThreadID)
     mean /= total; glow /= total;
     float even = 0.0, evenGlow = 0.0;
     uint k;
-    [loop] for (k = 0u; k < 17u; k++) { even += v[k].w * min(lum(v[k].rgb), 4.0 * mean); evenGlow += v[k].w * min(lum(shine[k]), 4.0 * glow); }
+    [unroll] for (k = 0u; k < 17u; k++) { even += v[k].w * min(lum(v[k].rgb), 4.0 * mean); evenGlow += v[k].w * min(lum(shine[k]), 4.0 * glow); }
     even /= total; evenGlow /= total;
     float3 sum = 0, mirrored = 0;
-    [loop] for (k = 0u; k < 17u; k++) { sum += v[k].w * bounded(v[k].rgb, 4.0 * even); mirrored += v[k].w * bounded(shine[k], 4.0 * evenGlow); }
+    [unroll] for (k = 0u; k < 17u; k++) { sum += v[k].w * bounded(v[k].rgb, 4.0 * even); mirrored += v[k].w * bounded(shine[k], 4.0 * evenGlow); }
     uint both = pack9(sum / total + unpack9(beside));
     // ("putLight" evens that with the frames before.)
     if (!REFERENCE)

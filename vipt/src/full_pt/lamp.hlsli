@@ -48,6 +48,7 @@ void lampKeep(uint at, uint to, uint beam_, uint clip, float3 pos, float3 rgb, f
     // The picture of what shines in it, seen in its highlight: which, how much
     // the light itself takes of it, how many sizes of it; where it lies on it.
     uint seen = w76 & 0xffffffu;
+    world.Store(clip + LAMP_VIEW, 0u); // (none known: "shadeKeep")
     world.Store4(clip + 192u, uint4(seen, ((lightWord(at + 84) >> 9) & 255u) | (((w16 >> 18) & 15u) << 8), lightWord(at + 116), lightWord(at + 120)));
     [loop] for (uint k = 0; k < planes; k++)
         world.Store4(clip + 16u + k * 16u, uint4(lightWord(at + 160u + k * 32u), lightWord(at + 164u + k * 32u), lightWord(at + 168u + k * 32u), lightWord(at + 172u + k * 32u)));

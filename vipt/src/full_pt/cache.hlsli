@@ -45,12 +45,12 @@ uint cellFind(uint2 key)
 uint cellAt(float3 p, float3 n, float size, uint level, bool make)
 {
     uint2 key = cellKey(p, n, size, level);
-    uint check = key.x, first = key.y, i;
+    uint check = key.x, first = key.y, i, there = cellFind(key);
+    if (there != NO_CELL || !make) return there;
     uint keys[8];
     uint4 a = world.Load4(OFF_KEY + first * 4u), b = world.Load4(OFF_KEY + first * 4u + 16u);
     keys[0] = a.x; keys[1] = a.y; keys[2] = a.z; keys[3] = a.w; keys[4] = b.x; keys[5] = b.y; keys[6] = b.z; keys[7] = b.w;
     [unroll] for (i = 0; i < 8u; i++) if (keys[i] == check) return first + i;
-    if (!make) return NO_CELL;
     a = world.Load4(OFF_ASKED + first * 4u); b = world.Load4(OFF_ASKED + first * 4u + 16u);
     uint asked[8];
     asked[0] = a.x; asked[1] = a.y; asked[2] = a.z; asked[3] = a.w; asked[4] = b.x; asked[5] = b.y; asked[6] = b.z; asked[7] = b.w;
@@ -87,12 +87,15 @@ uint cellAt(float3 p, float3 n, float size, uint level, bool make)
 struct Lit { bool known; float3 all, rest; }; // "rest": what of it has bounced
 Lit cellLight(uint cell)
 {
+    // (Both halves at once, and of no cell some other's, which does not count: the second half waited for the first.)
     Lit l;
-    uint4 v = cell == NO_CELL ? 0u : world.Load4(OFF_LIT + cell * 32u);
-    l.known = f16tof32(v.w) >= CELL_SURE;
-    l.rest = l.known ? asfloat(world.Load3(OFF_LIT + cell * 32u + 16u)) : 0.0;
-    l.all = l.known ? asfloat(v.xyz) + l.rest : 0.0;
-    if (!all(isfinite(l.all))) l.known = false;
+    uint at = OFF_LIT + min(cell, CELLS - 1u) * 32u;
+    uint4 v = world.Load4(at);
+    float3 rest = asfloat(world.Load3(at + 16u));
+    l.known = and(cell != NO_CELL, f16tof32(v.w) >= CELL_SURE);
+    l.rest = select(l.known, rest, 0.0);
+    l.all = select(l.known, asfloat(v.xyz) + l.rest, 0.0);
+    l.known = and(l.known, all(isfinite(l.all)));
     return l;
 }
 // The light on a place (from the camera) as the cache has it. The first to ask
@@ -100,8 +103,16 @@ Lit cellLight(uint cell)
 Lit lightOn(float3 p, float3 n, float size, uint level)
 {
     float3 at = p + gCam.position, t, k;
-    uint own = cellAt(at, n, size, level, true);
-    if (own != NO_CELL && world.Load(OFF_ASKED + own * 4u) != gTick)
+    // Its own cell and one of those around, by how near they are (no edge of a cell shows): both are looked for at
+    // once, for the one has no need of what the other look finds. Only after a new cell the second look is another.
+    frame(n, t, k);
+    float2 u = float2(rnd(), rnd()) - 0.5;
+    uint2 key = cellKey(at + (t * u.x + k * u.y) * size, n, size, level);
+    uint own = cellFind(cellKey(at, n, size, level)), beside = cellFind(key);
+    [branch] if (own == NO_CELL) { own = cellAt(at, n, size, level, true); beside = cellFind(key); }
+    uint asked = world.Load(OFF_ASKED + min(own, CELLS - 1u) * 4u);
+    Lit l = cellLight(beside);
+    if (own != NO_CELL && asked != gTick)
     {
         // (Not the later of both: the count starts anew with another size of the picture, and
         // the date from before then stood for as long as that had run, with no light at all.)
@@ -109,10 +120,6 @@ Lit lightOn(float3 p, float3 n, float size, uint level)
         world.InterlockedExchange(OFF_ASKED + own * 4u, gTick, old);
         if (old != gTick) world.Store4(OFF_PLACE + own * 16u, uint4(asuint(at), packNormal(n)));
     }
-    // One of the cells around, by how near they are: no edge of a cell shows.
-    frame(n, t, k);
-    float2 u = float2(rnd(), rnd()) - 0.5;
-    Lit l = cellLight(cellAt(at + (t * u.x + k * u.y) * size, n, size, level, false));
     if (!l.known) l = cellLight(own);
     return l;
 }

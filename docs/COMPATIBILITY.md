@@ -6,16 +6,16 @@ VIPT needs Windows, an NVIDIA RTX card, and a build that runs DLSS Ray Reconstru
 
 Everything on one PC: RTX 3060 Ti 8 GB, 16 GB of RAM. 1440p with DLSS Quality, unless something else is said below.
 
-| Build | Version | Renderer | What was tested in 0.4.2 |
+| Build | Version | Renderer | What was tested in 0.4.3 |
 |---|---|---|---|
-| VODKA | 0.9.2 | its only one | Ten places, the menu, F2, F4. The reports were worked on here |
+| VODKA | 0.9.2 | its only one | The places of the reports, 18 places at night, two drives of five minutes, by night and by day |
 | vodka-continued | 1.1.5 | Legacy | Ten places, the menu, F2, F4 |
 | Tequila | 1.1.0 | Classic | Ten places, the menu, F2, F4. On a build made from its 1.1.0 source |
 | larp-more-better | 0.9.1 | its only one | Ten places, the menu, F2, F4 |
 
 The places: streets, a forest, a bay, a hotel lobby and room, a garage and a shop window, by day, at night and in the rain, each with path tracing on and off.
 
-Not tested with 0.4.2: other cards, 3440 x 1440, 4K, DLAA, frame generation, ReShade, vodka-continued 1.1.4 itself. Frame generation was tried with 0.4.1, at 2x on VODKA: with XeSS, and with DLSS through a community unlocker.
+Not tested with 0.4.3: other cards, 3440 x 1440, 4K, DLAA, frame generation, ReShade, vodka-continued 1.1.4 itself. Frame generation was tried with 0.4.1, at 2x on VODKA: with XeSS, and with DLSS through a community unlocker.
 
 ## What differs from build to build
 

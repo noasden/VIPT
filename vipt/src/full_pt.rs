@@ -62,7 +62,7 @@ const fn size_for(pixels: u64) -> u64 {
     let sways = 32 * 32 * 256;
     // The lamps far off (`OFF_FAR`).
     let fars = 144 + 512 * (32 + 384) + 64 + 2 * (16384 * 256 + 32768 * 80);
-    65536 + pixels * 40 + pixels / 16 + SMALL + pixels * 56 + 256 + CELLS * 56 + CELLS_LIT * 4 + 64 + RAYS * pixels * 16 + pixels * 4 + HINTS * (16 + 512 + 512 + 32 + 4 + 8) + known + pixels * 4 + 256 + pixels * 36 + pixels / 8 + 8192 + 4096 + rises + waters + sways + fars
+    65536 + pixels * 40 + pixels / 16 + SMALL + pixels * 56 + 256 + CELLS * 56 + CELLS_LIT * 4 + 64 + RAYS * pixels * 16 + pixels * 4 + HINTS * (16 + 512 + 512 + 32 + 4 + 8 + 8 + 32) + known + pixels * 4 + 256 + pixels * 36 + pixels / 8 + 8192 + 4096 + rises + waters + sways + fars
 }
 const DUMP: usize = 8192;
 /// Groups of 8 x 8 that cover the picture, whichever of its sizes fits in there.
@@ -120,6 +120,18 @@ fn steady() -> (u32, u32) {
 pub(crate) const PROBE_TRACE: &str = "f22a76fcb967ee59";
 const LIGHTS: &str = "a53a7977fe762268";
 const SUN_RECORDS: &str = "a1b20bc47e3c9597";
+/// The title's other forms of the sun's shadow by rays: with its ray-traced sun shadows above low some of them run,
+/// and the one above does not. Each has the material records and the far trees' pictures in the same entries of the
+/// same table (read in all of them). Without, the sun's rays went by records long gone, and far trees had no shade
+/// until the scene had their mesh.
+const SUN_TRACES: [&str; 23] = [
+    "1250dc0656b3c091", "17829ac71aab4e8d", "221925bf9ed4e06e", "22f3f0f74693bff9", "43ce3255529b200a", "534b3645dd344ab2", "693d1d787d4a22eb", "7ec122fc9eedf367",
+    "813783478ebb80e6", "881646f629ed5b13", "9701445db7a7e2f9", "9ad3577822ed8af2", "a41f0b553a07e79d", "a96bb7e19625fc8d", "afeea48bbb9913ad", "b1e1f8b58b12a8bb",
+    "c2d3fdeffa839418", "d50c03da6d935d87", "e8c962358d862e3f", "e9c39e7efe3c508d", "f656e96a62bb116b", "fb515ca95d694c18", "ffd9788ba9fec033",
+];
+pub(crate) fn sun_trace(hash: &str) -> Option<&'static str> {
+    SUN_TRACES.iter().find(|h| **h == hash).copied()
+}
 /// `standard:CS_RaytracingResolve`: binds what the materials are made of.
 const MATERIALS: &str = "32738648a576fea0";
 /// standard_inst:CS_RaytracingResolve: what is said of each thing of a series.
@@ -477,6 +489,7 @@ fn enlarge(level: usize) -> Result<(), &'static str> {
         return Err("Refused by refuse.txt: F4 twice to retry");
     }
     let passes = make_own(level).ok_or("A step was refused at this picture size: F4 twice to retry, or update the driver")?;
+    on_roots(level);
     // The picture may be another by now. What it lacks then `cramped` asks for next; memory for nobody is not taken.
     if picture().and_then(level_for) != Some(level) {
         return Ok(());
@@ -854,13 +867,46 @@ fn reload(asked: u32) {
 }
 
 use crate::watch::compute;
+/// Ours on the root signatures of the title's: for which of [`SIZES`], and the shader for all of them.
+struct Put {
+    root: ID3D12RootSignature,
+    name: &'static str,
+    level: usize,
+    from: (&'static str, Built),
+    state: Option<ID3D12PipelineState>,
+}
+static MADE: Mutex<Vec<Put>> = Mutex::new(Vec::new());
+/// All of them once more for another size, before a picture needs them. They were made while that picture was recorded:
+/// the first change to a larger one stood still until a driver that never saw them had all forty.
+fn on_roots(level: usize) {
+    let known = |made: &[Put], put: &Put| made.iter().any(|m| m.level == level && m.name == put.name && m.root.as_raw() == put.root.as_raw());
+    let start = std::time::Instant::now();
+    let todo: Vec<_> = {
+        let made = MADE.lock().unwrap_or_else(|e| e.into_inner());
+        made.iter().filter(|m| m.state.is_some() && m.level != level && !known(&made, m)).map(|m| (m.root.clone(), m.name, m.from)).collect()
+    };
+    let count = todo.len();
+    for (root, name, from) in todo {
+        let mut put = Put { root, name, level, from, state: None };
+        // (With two sizes behind it each stands in the list twice.)
+        if known(&MADE.lock().unwrap_or_else(|e| e.into_inner()), &put) {
+            continue;
+        }
+        // (One that is refused is asked for again in the picture, which says why.)
+        let Ok(state) = compute(&put.root, &code(from.0, from.1, level)) else { continue };
+        put.state = Some(state);
+        let mut made = MADE.lock().unwrap_or_else(|e| e.into_inner());
+        if !known(&made, &put) {
+            made.push(put);
+        }
+    }
+    tracing::info!(level, count, ms = start.elapsed().as_millis() as u64, "PT full: what the title's own passes take is ready for it");
+}
 /// Our pipeline on the root signature of one of the title's.
 fn on_root(p: &HostPipeline, name: &'static str, code: Built, level: usize) -> Option<ID3D12PipelineState> {
     // Some 40 passes; the title may make a pipeline of its own again, on another
     // root signature, and ours follow.
     const MOST: usize = 512;
-    type Made = (ID3D12RootSignature, &'static str, usize, Option<ID3D12PipelineState>);
-    static MADE: Mutex<Vec<Made>> = Mutex::new(Vec::new());
     static OF: AtomicU32 = AtomicU32::new(0);
     let mut made = MADE.lock().unwrap_or_else(|e| e.into_inner());
     let round = ROUND.load(Relaxed);
@@ -868,8 +914,8 @@ fn on_root(p: &HostPipeline, name: &'static str, code: Built, level: usize) -> O
         // Never freed: the card may still run them.
         std::mem::forget(std::mem::take(&mut *made));
     }
-    if let Some((.., s)) = made.iter().find(|(r, n, l, _)| r.as_raw() == p.root.as_raw() && *n == name && *l == level) {
-        return s.clone();
+    if let Some(m) = made.iter().find(|m| m.root.as_raw() == p.root.as_raw() && m.name == name && m.level == level) {
+        return m.state.clone();
     }
     if made.len() >= MOST {
         static ONCE: std::sync::Once = std::sync::Once::new();
@@ -889,11 +935,11 @@ fn on_root(p: &HostPipeline, name: &'static str, code: Built, level: usize) -> O
     if state.is_some() {
         tracing::info!(name, hash = %p.stages[0].shader.hash, ms = start.elapsed().as_millis() as u64, "PT full: pipeline ready");
     }
-    // (Without those only the play of waves on hulls is missing, or the lamps far off.)
-    if state.is_none() && name != "putWaves" && name != "farLamps" {
+    // (Without those only the play of waves on hulls is missing, or the lamps far off, or the shade of far trees.)
+    if state.is_none() && name != "putWaves" && name != "farLamps" && sun_trace(&p.stages[0].shader.hash).is_none() {
         crate::maps::lacks(&p.stages[0].shader.hash);
     }
-    made.push((p.root.clone(), name, level, state.clone()));
+    made.push(Put { root: p.root.clone(), name, level, from: (from, code), state: state.clone() });
     state
 }
 /// Those that ask where a buffer of the title's begins in its view, as a build that finds views by number says it
@@ -930,7 +976,7 @@ struct Steps {
     indirect: ID3D12CommandSignature,
 }
 impl Steps {
-    fn new(host: &crate::host::Host, root: &ID3D12RootSignature, level: usize) -> windows::core::Result<Steps> {
+    fn new(host: &crate::host::Host, root: &ID3D12RootSignature, level: usize, long: &dyn Fn(&'static str, Built) -> windows::core::Result<ID3D12PipelineState>) -> windows::core::Result<Steps> {
         let argument = D3D12_INDIRECT_ARGUMENT_DESC { Type: D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH, ..Default::default() };
         let desc = D3D12_COMMAND_SIGNATURE_DESC { ByteStride: 12, NumArgumentDescs: 1, pArgumentDescs: &argument, NodeMask: 0 };
         let mut indirect: Option<ID3D12CommandSignature> = None;
@@ -942,17 +988,17 @@ impl Steps {
             tally_none: compute(root, &code("tallyNone", built!("tallyNone"), level))?,
             hints: compute(root, &code("hints", built!("hints"), level))?,
             cells_aim: compute(root, &code("cellsAim", built!("cellsAim"), level))?,
-            cells_settle: compute(root, &code("cellsSettle", built!("cellsSettle"), level))?,
-            aim: compute(root, &code("aim", built!("aim"), level))?,
+            cells_settle: long("cellsSettle", built!("cellsSettle"))?,
+            aim: long("aim", built!("aim"))?,
             shoot: compute(root, &code("shoot", built!("shoot"), level))?,
             shade: compute(root, &code("shade", built!("shade"), level))?,
-            shade_heavy: compute(root, &code("shadeHeavy", built!("shadeHeavy"), level))?,
+            shade_heavy: long("shadeHeavy", built!("shadeHeavy"))?,
             leaf_sun: compute(root, &code("leafSun", built!("leafSun"), level))?,
-            go_on: compute(root, &code("goOn", built!("goOn"), level))?,
-            settle: compute(root, &code("settle", built!("settle"), level))?,
-            choose: compute(root, &code("choose", built!("choose"), level))?,
+            go_on: long("goOn", built!("goOn"))?,
+            settle: long("settle", built!("settle"))?,
+            choose: long("choose", built!("choose"))?,
             look: compute(root, &code("look", built!("look"), level))?,
-            mix: compute(root, &code("mix", built!("mix"), level))?,
+            mix: long("mix", built!("mix"))?,
             even_find: compute(root, &code("evenFind", built!("evenFind"), level))?,
             even: compute(root, &code("even", built!("even"), level))?,
             orders: host.uav_buffer(Pool::RayTracing, 256).ok_or_else(windows::core::Error::empty)?,
@@ -961,47 +1007,63 @@ impl Steps {
     }
     /// What lies in the row of rays goes its way: what each meets, its colour,
     /// the sun behind leaves, and on from where nothing is known yet.
+    /// `beside`: passes that run next to the first two, for those have no use for what these write.
     /// # Safety
     /// `list` is open with our root signature and its arguments set.
-    unsafe fn rays(&self, l: &ID3D12GraphicsCommandList, mark: &dyn Fn(&'static str), names: [&'static str; 4]) {
+    unsafe fn rays(&self, l: &ID3D12GraphicsCommandList, mark: &dyn Fn(&'static str), names: [&'static str; 4], beside: [Option<Pass<'_>>; 2]) {
         // SAFETY: the caller's; the buffer of counts is ours alone, written by
         // the tallies and read by the card's own front end after them.
         unsafe {
-            let turn = |from, to| turn(l, &self.orders, from, to);
+            // (The tallies need no more than the counts' own change of state behind them. The first also empties the lists of
+            // "shade" in our memory, and "shoot" reads none of that: what stands behind "shoot" does for it.)
             let count = |state: &ID3D12PipelineState| {
                 l.SetPipelineState(state);
                 l.Dispatch(1, 1, 1);
-                l.ResourceBarrier(&[everything()]);
-                turn(D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT);
+                turn(l, &self.orders, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT, false);
             };
-            let counted = |state: &ID3D12PipelineState, at: u64| {
+            let start = |state: &ID3D12PipelineState, at: u64| {
                 l.SetPipelineState(state);
                 l.ExecuteIndirect(&self.indirect, 1, &self.orders, at, None, 0);
-                l.ResourceBarrier(&[everything()]);
             };
+            let wait = || l.ResourceBarrier(&[everything()]);
+            let wait_and_back = || turn(l, &self.orders, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, true);
+            let next_to = |job: Option<Pass<'_>>| {
+                if let Some((state, [x, y, z])) = job {
+                    l.SetPipelineState(state);
+                    l.Dispatch(x, y, z);
+                }
+            };
+            let [first, second] = beside;
             l.SetComputeRootUnorderedAccessView(4, self.orders.GetGPUVirtualAddress());
             mark(names[0]);
             count(&self.tally);
-            counted(&self.shoot, 0);
+            next_to(first);
+            start(&self.shoot, 0);
+            wait();
             mark(names[1]);
-            counted(&self.shade, 48);
-            turn(D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+            next_to(second);
+            start(&self.shade, 48);
+            wait_and_back();
             count(&self.tally_more);
-            counted(&self.shade_heavy, 64);
-            turn(D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+            start(&self.shade_heavy, 64);
+            wait_and_back();
             mark(names[2]);
             count(&self.tally_more);
-            counted(&self.leaf_sun, 16);
+            start(&self.leaf_sun, 16);
+            wait(); // (a ray may be in both lists, and both add to what it found)
             mark(names[3]);
-            counted(&self.go_on, 32);
-            turn(D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+            start(&self.go_on, 32);
+            wait_and_back();
         }
     }
 }
+/// A pass of ours and its groups.
+type Pass<'a> = (&'a ID3D12PipelineState, [u32; 3]);
+/// `all`: and all that was written before is there for what comes after, in the same wait.
 /// # Safety
 /// `l` is open and `what` is in the state `from`.
-unsafe fn turn(l: &ID3D12GraphicsCommandList, what: &ID3D12Resource, from: D3D12_RESOURCE_STATES, to: D3D12_RESOURCE_STATES) {
-    let mut change = D3D12_RESOURCE_BARRIER {
+unsafe fn turn(l: &ID3D12GraphicsCommandList, what: &ID3D12Resource, from: D3D12_RESOURCE_STATES, to: D3D12_RESOURCE_STATES, all: bool) {
+    let change = D3D12_RESOURCE_BARRIER {
         Type: D3D12_RESOURCE_BARRIER_TYPE_TRANSITION,
         Flags: D3D12_RESOURCE_BARRIER_FLAG_NONE,
         Anonymous: D3D12_RESOURCE_BARRIER_0 {
@@ -1013,10 +1075,11 @@ unsafe fn turn(l: &ID3D12GraphicsCommandList, what: &ID3D12Resource, from: D3D12
             }),
         },
     };
+    let mut both = [change, everything()];
     // SAFETY: the caller's; the reference taken above is given back.
     unsafe {
-        l.ResourceBarrier(std::slice::from_ref(&change));
-        std::mem::ManuallyDrop::drop(&mut (*change.Anonymous.Transition).pResource);
+        l.ResourceBarrier(if all { &both[..] } else { &both[..1] });
+        std::mem::ManuallyDrop::drop(&mut (*both[0].Anonymous.Transition).pResource);
     }
 }
 struct Own {
@@ -1032,7 +1095,9 @@ struct Own {
     ready: ID3D12PipelineState,
     grid: ID3D12PipelineState,
     cells_find: ID3D12PipelineState,
-    paths: ID3D12PipelineState,
+    /// The reference's: see [`Own::reference`].
+    paths: OnceLock<Option<ID3D12PipelineState>>,
+    asked: std::sync::Once,
     steps: Steps,
     skin: ID3D12PipelineState,
     fog: ID3D12PipelineState,
@@ -1041,6 +1106,20 @@ struct Own {
     sun_compose: ID3D12PipelineState,
     glass: Panes,
     water: Panes,
+}
+impl Own {
+    /// Whether the pass of the reference is there. It is one of the longest and only the setting `still` has a use for it,
+    /// so it is made when that first asks, beside the game; until then the light goes its usual way.
+    fn reference(&'static self) -> bool {
+        self.asked.call_once(|| {
+            let make = move || {
+                let made = compute(&self.root, &code("paths", built!("paths"), self.level));
+                let _ = self.paths.set(made.inspect_err(|e| tracing::warn!(%e, "PT full: no reference")).ok());
+            };
+            let _ = std::thread::Builder::new().name("pt-reference".into()).spawn(make);
+        });
+        matches!(self.paths.get(), Some(Some(_)))
+    }
 }
 /// The passes of `glass.hlsl`, with a count of groups of their own: the title may
 /// run them beside others.
@@ -1089,6 +1168,8 @@ fn make_first() {
         tracing::warn!(%e, "PT full: own pipelines refused");
     }
 }
+/// So many of our passes are made at a time. The host makes its own beside them, and each takes its share of memory.
+const HANDS: usize = 3;
 fn make_own(level: usize) -> Option<Own> {
     let make = || -> windows::core::Result<Own> {
         let host = crate::host::host().ok_or_else(windows::core::Error::empty)?;
@@ -1098,6 +1179,41 @@ fn make_own(level: usize) -> Option<Own> {
         let root: ID3D12RootSignature = {
             let _ours = crate::list::Ours::begin();
             unsafe { device.CreateRootSignature(0, paths)? }
+        };
+        // These are nearly all of the minute and more that they take in a driver that never saw them: side by side, the
+        // longest first. (The samplers are numbered by the root signatures, which still come one after another.)
+        let all: [(&'static str, Built); 11] = [
+            ("waterTrace", built!("waterTrace")),
+            ("glassTrace", built!("glassTrace")),
+            ("shadeHeavy", built!("shadeHeavy")),
+            ("goOn", built!("goOn")),
+            ("fog", built!("fog")),
+            ("mix", built!("mix")),
+            ("choose", built!("choose")),
+            ("settle", built!("settle")),
+            ("aim", built!("aim")),
+            ("sunTrace", built!("sunTrace")),
+            ("cellsSettle", built!("cellsSettle")),
+        ];
+        let next = AtomicUsize::new(0);
+        let hand = || {
+            let mut made = Vec::new();
+            while let Some(&(name, built)) = all.get(next.fetch_add(1, Relaxed)) {
+                made.push((name, compute(&root, &code(name, built, level))));
+            }
+            made
+        };
+        let made = std::thread::scope(|s| {
+            let others: Vec<_> = (1..HANDS).filter_map(|_| std::thread::Builder::new().name("pt-prepare".into()).spawn_scoped(s, &hand).ok()).collect();
+            let mut made = hand();
+            for other in others {
+                made.extend(other.join().unwrap_or_default());
+            }
+            made
+        });
+        let long = |name: &'static str, built: Built| match made.iter().find(|(of, _)| *of == name) {
+            Some((_, state)) => state.clone(),
+            None => compute(&root, &code(name, built, level)),
         };
         Ok(Own {
             level,
@@ -1115,24 +1231,25 @@ fn make_own(level: usize) -> Option<Own> {
             ready: compute(&root, &code("ready", built!("ready"), level))?,
             grid: compute(&root, &code("grid", built!("grid"), level))?,
             cells_find: compute(&root, &code("cellsFind", built!("cellsFind"), level))?,
-            paths: compute(&root, paths)?,
-            steps: Steps::new(host, &root, level)?,
+            paths: OnceLock::new(),
+            asked: std::sync::Once::new(),
+            steps: Steps::new(host, &root, level, &long)?,
             skin: compute(&root, &code("skin", built!("skin"), level))?,
-            fog: compute(&root, &code("fog", built!("fog"), level))?,
+            fog: long("fog", built!("fog"))?,
             notes: compute(&root, &code("notes", built!("notes"), level))?,
-            sun_trace: compute(&root, &code("sunTrace", built!("sunTrace"), level))?,
+            sun_trace: long("sunTrace", built!("sunTrace"))?,
             sun_compose: compute(&root, &code("sunCompose", built!("sunCompose"), level))?,
             glass: Panes {
                 find: compute(&root, &code("glassFind", built!("glassFind"), level))?,
                 tally: compute(&root, &code("glassTally", built!("glassTally"), level))?,
-                trace: compute(&root, &code("glassTrace", built!("glassTrace"), level))?,
+                trace: long("glassTrace", built!("glassTrace"))?,
                 mix: compute(&root, &code("glassMix", built!("glassMix"), level))?,
                 orders: host.uav_buffer(Pool::RayTracing, 256).ok_or_else(windows::core::Error::empty)?,
             },
             water: Panes {
                 find: compute(&root, &code("waterFind", built!("waterFind"), level))?,
                 tally: compute(&root, &code("waterTally", built!("waterTally"), level))?,
-                trace: compute(&root, &code("waterTrace", built!("waterTrace"), level))?,
+                trace: long("waterTrace", built!("waterTrace"))?,
                 mix: compute(&root, &code("waterMix", built!("waterMix"), level))?,
                 orders: host.uav_buffer(Pool::RayTracing, 256).ok_or_else(windows::core::Error::empty)?,
             },
@@ -1286,6 +1403,14 @@ pub(crate) fn before(list: &HostList, p: &HostPipeline, size: Option<[u32; 2]>, 
             run(&[("sunRecords", built!("sunRecords"), [1, 1, 1])]);
             false
         }
+        // (Several in a frame, each for a kind of tiles: the first says it.)
+        _ if sun_trace(hash).is_some() => {
+            static LAST: AtomicU64 = AtomicU64::new(0);
+            if LAST.swap(list.id(), Relaxed) != list.id() {
+                run(&[("sunRecords", built!("sunRecords"), [1, 1, 1])]);
+            }
+            false
+        }
         // Each time: the tables may move from frame to frame.
         MATERIALS => {
             run(&[("materials", built!("materials"), [1, 1, 1])]);
@@ -1427,7 +1552,6 @@ fn sun_over(list: &HostList) -> bool {
     }
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| tracing::info!(second, "PT full: first sun pass"));
-    barrier(list);
     true
 }
 
@@ -1474,18 +1598,21 @@ unsafe fn pane_passes(l: &ID3D12GraphicsCommandList, own: &Own, g: &Panes, wet: 
         };
         let mark = |dry: &'static str, water: &'static str| crate::clock::mark(l, if wet { water } else { dry });
         l.SetComputeRootUnorderedAccessView(4, g.orders.GetGPUVirtualAddress());
-        mark("glass ready", "water ready");
+        // (Where the panes are is looked for beside what gets the lamps ready: neither reads what the other writes.)
+        mark("glass find", "water find");
+        l.SetPipelineState(&g.find);
+        l.Dispatch(x, y, 1);
         go(&own.far_keep, 512, 1);
+        mark("glass ready", "water ready");
+        l.SetPipelineState(&g.tally);
+        l.Dispatch(1, 1, 1);
         go(&own.far_age, 8, 1);
         go(&own.far_add, 8, 1);
         go(&own.ready, 1, 1);
         if words[14] & GRID != 0 {
             go(&own.grid, 48 / 8, 48 * 12 / 8);
         }
-        mark("glass find", "water find");
-        go(&g.find, x, y);
-        go(&g.tally, 1, 1);
-        turn(l, &g.orders, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT);
+        turn(l, &g.orders, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT, false);
         // (water: not every pixel has a ray, but each is mixed)
         for (state, at, dry, water) in [(&g.trace, 0, "glass trace", "water trace"), (&g.mix, if wet { 16 } else { 0 }, "glass mix", "water mix")] {
             mark(dry, water);
@@ -1493,7 +1620,7 @@ unsafe fn pane_passes(l: &ID3D12GraphicsCommandList, own: &Own, g: &Panes, wet: 
             l.ExecuteIndirect(&own.steps.indirect, 1, &g.orders, at, None, 0);
             l.ResourceBarrier(&[everything()]);
         }
-        turn(l, &g.orders, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+        turn(l, &g.orders, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, false);
         crate::clock::stop(l);
     }
 }
@@ -1537,6 +1664,7 @@ fn gather(
         }
         return lacking("its own passes, for this memory");
     };
+    let c = Control { still: c.still && own.reference(), ..c };
     let (Some(shifts), Some(host)) = (shifts(), crate::host::host()) else { return lacking("the shifts of the title's views") };
     let Some((at, near)) = self::scenes(list) else { return lacking("the title's top level") };
     let second = p.stages[0].shader.hash == GATHER_B;
@@ -1617,40 +1745,53 @@ unsafe fn passes(l: &ID3D12GraphicsCommandList, own: &Own, words: &[u32; 16], (w
             l.Dispatch(x, y, z);
             l.ResourceBarrier(&[everything()]);
         };
+        // Next to the one after it, which neither reads what it writes nor writes what it reads.
+        let beside = |(state, [x, y, z]): Pass<'_>| {
+            l.SetPipelineState(state);
+            l.Dispatch(x, y, z);
+        };
+        // The lamps are got ready by a few groups that take their time, one of them alone for its rays, and the card stood
+        // empty meanwhile. All that wants none of them runs beside that: the hints, and what the light cache asks for up to
+        // where its rays end. Their colours want the lamps themselves, but not which of them reach where ("grid"): only
+        // those that go on do.
+        let s = &own.steps;
+        let cache = words[14] & CACHE != 0;
+        let grid: Option<Pass<'_>> = (words[14] & GRID != 0).then_some((&own.grid, [48 / 8, 48 * 12 / 8, 1]));
         mark("PT ready");
         go(&own.settings, 1, 1, 1);
-        go(&own.far_keep, 512, 1, 1);
-        go(&own.far_age, 8, 1, 1);
-        go(&own.far_add, 8, 1, 1);
-        go(&own.ready, 1, 1, 1);
         if words[14] & HINTED != 0 {
-            mark("PT hints");
-            go(&own.steps.hints, 256, (HINTS / 256) as u32, 1);
+            beside((&s.hints, [256, (HINTS / 256) as u32, 1]));
         }
-        if words[14] & GRID != 0 {
-            mark("PT lamp grid");
-            go(&own.grid, 48 / 8, 48 * 12 / 8, 1);
+        go(&own.far_keep, 512, 1, 1);
+        if cache {
+            beside((&own.cells_find, [(CELLS / 64) as u32, 1, 1]));
         }
-        let s = &own.steps;
-        if words[14] & CACHE != 0 {
-            mark("PT cells find");
-            go(&own.cells_find, (CELLS / 64) as u32, 1, 1);
-            mark("PT cells aim");
-            go(&s.cells_aim, 64, (CELLS_LIT / 64 / 64) as u32, 1);
-            s.rays(l, mark, ["PT cells shoot", "PT cells shade", "PT cells leaf sun", "PT cells go on"]);
+        go(&own.far_age, 8, 1, 1);
+        if cache {
+            beside((&s.cells_aim, [64, (CELLS_LIT / 64 / 64) as u32, 1]));
+        }
+        go(&own.far_add, 8, 1, 1);
+        if cache {
+            s.rays(l, mark, ["PT ready, cells shoot", "PT grid, cells shade", "PT cells leaf sun", "PT cells go on"], [Some((&own.ready, [1, 1, 1])), grid]);
             mark("PT cells settle");
-            go(&s.cells_settle, 64, (CELLS_LIT / 64 / 64) as u32, 1);
+            beside((&s.cells_settle, [64, (CELLS_LIT / 64 / 64) as u32, 1]));
             go(&s.tally_none, 1, 1, 1);
+        } else {
+            go(&own.ready, 1, 1, 1);
+            if let Some((state, [x, y, z])) = grid {
+                mark("PT lamp grid");
+                go(state, x, y, z);
+            }
         }
-        if words[14] & REFERENCE != 0 {
+        if let (true, Some(Some(paths))) = (words[14] & REFERENCE != 0, own.paths.get()) {
             mark("PT paths");
-            go(&own.paths, w, h, 1);
+            go(paths, w, h, 1);
         } else {
             mark("PT aim");
             go(&s.aim, w, h, 1);
             for part in 0..RAYS as u32 {
                 l.SetComputeRoot32BitConstants(0, 1, [words[6] | part << 24].as_ptr().cast(), 6);
-                s.rays(l, mark, ["PT shoot", "PT shade", "PT leaf sun", "PT go on"]);
+                s.rays(l, mark, ["PT shoot", "PT shade", "PT leaf sun", "PT go on"], [None, None]);
             }
             l.SetComputeRoot32BitConstants(0, 1, [words[6]].as_ptr().cast(), 6);
             mark("PT settle");
@@ -1812,7 +1953,6 @@ pub(crate) fn after(list: &HostList, p: &HostPipeline) -> bool {
             list.list.ResourceBarrier(&[everything()]);
         }
     }
-    barrier(list);
     crate::clock::stop(&list.list);
     if raw.is_some() {
         list.goes_over();

@@ -28,4 +28,7 @@ void nightInputs()
     world.Store4(832, cam.Load4(s + 24u));
     world.Store3(848, cam.Load3(s + 40u));
     world.Store2(864, uint2(slotOf(ud[1].x, 3520u), slotOf(ud[1].x, 4672u)));
+    world.Store(940, slotOf(ud[1].x, 5056u)); // what they shine with
+    world.Store(860, slotOf(ud[1].x, 3008u)); // how they gleam
+    world.Store(892, slotOf(ud[1].x, 2336u)); // the colours: without them hair in mirrors was brown all night
 }

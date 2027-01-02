@@ -1,6 +1,7 @@
 // Runs on the root signatures of two of the title's shadow passes.
-// "sunRecords", on CS_RTDistantShadowTrace32_Tiled (a1b20bc47e3c9597): where
-// this frame's material records are. "sunInputs", on
+// "sunRecords", on CS_RTDistantShadowTrace32_Tiled (a1b20bc47e3c9597) or what the
+// title has in its place (SUN_TRACES in full_pt.rs): all have them in the same
+// entries of the same table: where this frame's material records are. "sunInputs", on
 // CS_ShadowRenderTiledCascades (191ecaed66eea3b1): its view, depth, normals,
 // light and the two targets the sun's shadow is written to.
 //  776 record view, shift     784 fresh records
@@ -61,6 +62,8 @@ void sunInputs()
                             min(slotOf(ud[1].x, 0x7e0u), 999999u), min(slotOf(ud[1].x, 0x7c0u), 999999u)));
     world.Store3(880, light.Load3(t + 272u));
     world.Store(892, min(slotOf(ud[1].x, 0x3c0u), 999999u));
+    world.Store(940, min(slotOf(ud[1].x, 0x740u), 999999u)); // what they shine with
+    world.Store(860, min(slotOf(ud[1].x, 0x440u), 999999u)); // how they gleam
     // A constant view: bit 31 says it lies in the heap-wide one.
     uint c = lists.Load(((ud[1].y + 0x100u) >> 5u) << 2u);
     bool placed = (c >> 31u) != 0u;

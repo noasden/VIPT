@@ -14,6 +14,7 @@ ByteAddressBuffer expBuf : register(t128, space1);
 ByteAddressBuffer sunBuf : register(t131, space1);
 ByteAddressBuffer envBuf : register(t130, space1);
 ByteAddressBuffer lightBuf : register(t0, space2);
+ByteAddressBuffer shadeBuf : register(t1, space2);
 ByteAddressBuffer frameBuf : register(t2, space2);
 ByteAddressBuffer colourBuf : register(t3, space2);
 Buffer<float4> gridBuf : register(t10, space2);
@@ -69,6 +70,25 @@ void lampsMask(uint3 id : SV_DispatchThreadID)
 
 uint lightWord(uint at) { return lightBuf.Load(at + bias(28)); }
 #include "lamp.hlsli"
+
+// Where the title keeps its picture of all that is before this lamp, and how a place is found in it
+// (136 bytes for each that has one), for "titleShade".
+void shadeKeep(uint at, uint clip)
+{
+    uint which = (lightWord(at + 16) >> 9) & 511u;
+    if (which == 511u || (lightWord(at + 96) >> 24) < 128u) return;
+    uint r = which * 136u + bias(26);
+    uint2 head = shadeBuf.Load2(r);
+    float4 a = asfloat(shadeBuf.Load4(r + 16u)), b = asfloat(shadeBuf.Load4(r + 32u)), c = asfloat(shadeBuf.Load4(r + 48u));
+    float3 deep = asfloat(shadeBuf.Load3(r + 92u)), to = c.yzw + asfloat(frameBuf.Load3(220u + bias(24)));
+    float2 end = asfloat(shadeBuf.Load2(r + 128u));
+    float soft = asfloat(shadeBuf.Load(r + 112u) & 0x7fffffffu);
+    if (!all(isfinite(a)) || !all(isfinite(b)) || !all(isfinite(to)) || !isfinite(c.x) || !all(isfinite(deep)) || !all(isfinite(end)) || !(deep.x > 0.0)) return;
+    uint3 x = f32tof16(a.xyz), y = f32tof16(float3(a.w, b.xy)), z = f32tof16(float3(b.zw, c.x));
+    world.Store4(clip + LAMP_VIEW, uint4((head.y & 0x07ffffffu) | ((head.x & 3u) == 3u ? 1u << 27 : 0u) | ((head.x >> 6) & 1u) << 28 | 0x80000000u, asuint(to)));
+    world.Store4(clip + LAMP_VIEW + 16u, uint4(x.x | x.y << 16, x.z | y.x << 16, y.y | y.z << 16, z.x | z.y << 16));
+    world.Store4(clip + LAMP_VIEW + 32u, uint4(z.z | f32tof16(end.x) << 16, asuint(deep.x), asuint(deep.z), f32tof16(end.y) | f32tof16(isfinite(soft) ? min(soft, 0.1) : 0.0) << 16));
+}
 
 [numthreads(64, 1, 1)]
 void lampsCopy(uint3 id : SV_DispatchThreadID)
@@ -132,6 +152,10 @@ void lampsCopy(uint3 id : SV_DispatchThreadID)
     world.InterlockedAdd(76, 1u, slot);
     world.InterlockedAdd(OFF_FAR + 4u, 1u);
     lampKeep(at, OFF_LAMP + slot * LAMP_SIZE, OFF_BEAM + slot * 32u, OFF_CLIP + slot * 256u, pos, rgb, r2, bounce, bit - 8u, keep);
+    shadeKeep(at, OFF_CLIP + slot * 256u);
+    // What is known by that number is of another lamp ("choose"): one behind a wall, taken for one that is
+    // seen for sure, lit whole tiles. (By its place alone: where it is seen from goes by nothing else.)
+    if (distance(asfloat(was.xyz), whole) >= 0.5) world.InterlockedOr(OFF_CLIP + slot * 256u, LAMP_OTHER);
     [unroll] for (uint f = 0; f < 11u; f++)
         if (w24 & (0x20000u << f)) world.InterlockedAdd(OFF_LOOK + f * 4u, 1u);
     if (w72 & 1023u) world.InterlockedAdd(OFF_LOOK + 44u, 1u);

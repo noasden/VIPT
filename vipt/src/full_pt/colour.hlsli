@@ -19,6 +19,13 @@ void materialHeader()
 uint rawWord(uint2 view, uint at) { ByteAddressBuffer b = ResourceDescriptorHeap[view.x]; return b.Load(at + view.y); }
 uint matWord(uint at) { return rawWord(gLists.xy, at); }
 float matReal(uint at) { return asfloat(matWord(at)); }
+// Those that stand side by side, in one read.
+uint4 rawWord4(uint2 view, uint at) { ByteAddressBuffer b = ResourceDescriptorHeap[view.x]; return b.Load4(at + view.y); }
+uint3 rawWord3(uint2 view, uint at) { ByteAddressBuffer b = ResourceDescriptorHeap[view.x]; return b.Load3(at + view.y); }
+uint2 rawWord2(uint2 view, uint at) { ByteAddressBuffer b = ResourceDescriptorHeap[view.x]; return b.Load2(at + view.y); }
+float4 matReal4(uint at) { return asfloat(rawWord4(gLists.xy, at)); }
+float3 matReal3(uint at) { return asfloat(rawWord3(gLists.xy, at)); }
+float2 matReal2(uint at) { return asfloat(rawWord2(gLists.xy, at)); }
 uint3 vertexAt(uint header)
 {
     ByteAddressBuffer b = ResourceDescriptorHeap[NonUniformResourceIndex(gVb)];
@@ -133,7 +140,8 @@ Uv celled(Uv u, uint number, uint instance, uint constants)
 {
     uint apart = constants + (number == 34u ? 72u : (number == 322u ? 76u : (number == 167u ? 68u : 24u)));
     uint from = constants + (number == 167u ? 72u : ((number == 34u || number == 322u) ? 80u : 32u));
-    float2 start = float2(matReal(from), matReal(from + 4u)), size = float2(matReal(from + 8u), matReal(from + 12u));
+    float4 cells = matReal4(from);
+    float2 start = cells.xy, size = cells.zw;
     if (matWord(from + 16u) != 0u) { float2 n = round(size); size = select(n == 0.0, 0.0, n / select(size == 0.0, 1.0, size)); }
     uint2 table = world.Load2(OFF_MOVES + 8u);
     if (table.x != 0u)
@@ -153,7 +161,7 @@ Uv placed(Uv u, uint number, uint instance, uint constants)
     if (how == 0u) return u;
     if (how & 64u) u = celled(u, number, instance, constants);
     if ((how & 63u) == 0u) return u;
-    return carried(u, instance, constants + ((how & 63u) - 1u) * 4u, (how & 128u) ? float2(matReal(constants + 4u), matReal(constants + 8u)) : 1.0);
+    return carried(u, instance, constants + ((how & 63u) - 1u) * 4u, (how & 128u) ? matReal2(constants + 4u) : 1.0);
 }
 float smooth3(float x) { return x * x * (3.0 - 2.0 * x); }
 float3 linearOf(float3 c) { return select(c > 0.04045, pow(max((c + 0.055) / 1.055, 0.0), 2.4), c / 12.92); }
@@ -166,9 +174,10 @@ float3 layered(uint list, uint constants, Uv uv0, uint row, uint which)
     #define SET(word, byte) matReal(constants + PLACE(word, byte))
     uint at = which * LAYER_ROW, h = LAYERS[at], whole = LAYERS[at + 1u], many = min(h & 255u, 3u);
     Uv uv1 = coordinates(16u);
-    uint palette = matWord(list + 4u);
+    uint2 pictures = rawWord2(gLists.xy, list);
+    uint palette = pictures.y;
     float3 ta = paletteTint(palette, row, paletteIndex(16u)), tb = paletteTint(palette, row + 1u, paletteIndex(24u));
-    float3 colour = tap(matWord(list), either(SET(h, 1u) == 1.0, uv0, uv1), float4(1, 1, 1, 1)).rgb;
+    float3 colour = tap(pictures.x, either(SET(h, 1u) == 1.0, uv0, uv1), float4(1, 1, 1, 1)).rgb;
     colour *= lerp(1.0, SET(h, 3u) > 1.05 ? tb : ta, saturate(SET(h, 2u)));
     float red = vertexColour(48u).r, most = SET(whole, 0u), from = SET(whole, 1u), part = red;
     if (many > 1u) red = saturate(min(most, 3.0) * red + from);
@@ -180,7 +189,7 @@ float3 layered(uint list, uint constants, Uv uv0, uint row, uint which)
         if (many > 1u && !(part > 0.0)) break;
         uint x = LAYERS[at + 2u + i * 3u], y = LAYERS[at + 3u + i * 3u], z = LAYERS[at + 4u + i * 3u], w = constants + PLACE(z, 0u);
         float4 mask = tap(matWord(list + PLACE(x, 1u)), either(SET(y, 2u) == 1.0, uv0, uv1), 0.0);
-        float amount = dot(mask, float4(matReal(w), matReal(w + 4u), matReal(w + 8u), matReal(w + 12u)));
+        float amount = dot(mask, matReal4(w));
         if (SET(y, 3u) != 0.0) amount = 1.0 - amount;
         amount = saturate(amount * part + part);
         float hard = SET(z, 1u), q = 1.0 / max(0.001, hard * hard);
@@ -201,7 +210,8 @@ float3 walls(uint list, uint c, Uv uv0, float u, uint moved16)
 {
     uint late = c + moved16 * 16u - 128u; // where those after 288 are, less that
     Uv uv1 = coordinates(16u), uv2 = coordinates(56u);
-    float ma = matReal(c + 112u), pa = matReal(c + 120u);
+    float3 sets = matReal3(c + 112u);
+    float ma = sets.x, pa = sets.z;
     float3 m = tap(matWord(list + 8u), either(ma == 1.0, uv0, either(ma == 2.0, uv1, uv2)), float4(1, 0, 0, 0)).rgb;
     float4 paint = vertexColour(48u);
     float4 w = lerp(float4(m, saturate(1.0 - m.x - m.y - m.z)), float4(paint.rgb, saturate(1.0 - paint.r - paint.g - paint.b)), paint.a);
@@ -215,7 +225,7 @@ float3 walls(uint list, uint c, Uv uv0, float u, uint moved16)
     }
     static const uint at[4] = { 56u, 48u, 36u, 52u };
     bool first = matReal(c + 32u + 4u * i) == 1.0;
-    float4 place = float4(matReal(c + (first ? 0u : 16u)), matReal(c + (first ? 4u : 20u)), matReal(c + (first ? 8u : 24u)), matReal(c + (first ? 12u : 28u)));
+    float4 place = matReal4(first ? c : c + 16u);
     Uv uv = either(first, uv0, uv1);
     float4 t = tap(matWord(list + at[i]), moved(uv, place.xy, place.zw), float4(0.5, 0.5, 0.5, 1));
     float3 before = t.rgb;
@@ -333,7 +343,8 @@ float3 coatOf(uint table, uint row, float along)
 // metal, the third coat of each paint, rusty or not; around it to the undercoat, the second.
 float3 rubbed(uint2 said, uint at, float3 seen, float3 on)
 {
-    float3 v = saturate(on * (bytes4(rawWord(said, at)).rgb * seen + bytes4(rawWord(said, at + 4u)).rgb) / 255.0), hard = bytes4(rawWord(said, at + 8u)).rgb;
+    uint3 w = rawWord3(said, at);
+    float3 v = saturate(on * (bytes4(w.x).rgb * seen + bytes4(w.y).rgb) / 255.0), hard = bytes4(w.z).rgb;
     return select(v > 0.0, pow(max(v, 1e-6), 100.0 / max(0.0015379 * hard * hard, 0.001)), 0.0);
 }
 float past(float v, uint word, uint from) { return (v * 255.0 - float((word >> from) & 255u)) / max(float((word >> (from + 8u)) & 255u), 0.001); }
@@ -356,8 +367,9 @@ bool worn(uint2 said, uint row, uint look, uint flags, uint list, bool far, floa
     {
         float3 m = rubbed(said, row + 24u, seen, on);
         float4 v = float4(m, f16tof32(rawWord(said, row + 52u)) * spots);
-        uint2 p = uint2(rawWord(said, row + 64u), rawWord(said, row + 68u)), q = uint2(rawWord(said, row + 80u), rawWord(said, row + 84u));
-        float4 soft = 255.0 / max(bytes4(rawWord(said, row + 88u)), 0.001);
+        uint2 p = rawWord2(said, row + 64u);
+        uint3 q = rawWord3(said, row + 80u);
+        float4 soft = 255.0 / max(bytes4(q.z), 0.001);
         bare = saturate(most.x * saturate(saturate(past(v.x, p.x, 0u)) + saturate(past(v.y, p.y, 0u)) + saturate(past(v.z, p.y, 16u)) + saturate(past(v.w, p.x, 16u))));
         along.x = max(saturate(saturate(past(v.x, q.x, 0u) * soft.x) + saturate(past(v.y, q.y, 0u) * soft.y) + saturate(past(v.z, q.y, 16u) * soft.z)), saturate(past(v.w, q.x, 16u) * soft.w));
     }
@@ -610,7 +622,7 @@ bool titleColour(uint4 head, uint record, uint instance, float u, out float3 col
         {
             // Road signs: the board. Their letters, each drawn from a list, are left out.
             uint board = recordWord(record, 96) + (rule >> 3);
-            colour = saturate(float3(matReal(board), matReal(board + 4u), matReal(board + 8u)));
+            colour = saturate(matReal3(board));
             return true;
         }
         unruled(number);
@@ -633,10 +645,12 @@ bool titleColour(uint4 head, uint record, uint instance, float u, out float3 col
 #ifndef LIGHT_ONES
     if (kind == 2u) { colour = layered(list, constants, uv0, row, rule >> 3); return true; }
 #endif
-    uint palette = matWord(list + (kind == 1u ? 8u : (kind == 5u ? 12u : 4u)));
-    float3 tint = paletteTint(palette, row, paletteIndex(16u));
+    // Its pictures, side by side: the colour, the wear, the palette; with 5 one further on, and the wear behind the
+    // palette; the others have the palette second.
+    uint4 pictures = rawWord4(gLists.xy, list + (kind == 5u ? 4u : 0u));
+    float3 tint = paletteTint(kind == 1u || kind == 5u ? pictures.z : pictures.y, row, paletteIndex(16u));
     if (kind == 4u) { colour = tint; return true; }
-    float3 base = tap(matWord(list + (kind == 5u ? 4u : 0u)), uv0, float4(1, 1, 1, 1)).rgb;
+    float3 base = tap(pictures.x, uv0, float4(1, 1, 1, 1)).rgb;
     uint edge = EDGES[rule >> 3];
     if (edge != 0u)
     {
@@ -646,11 +660,10 @@ bool titleColour(uint4 head, uint record, uint instance, float u, out float3 col
         if (width != 0.0 || amount != 0.0)
         {
             float wear = 0.0;
-            if (width != 0.0) wear = kind == 5u ? tap(matWord(list + 16u), uv0, 0.0).z : 1.0 - tap(matWord(list + 4u), uv0, float4(1, 1, 1, 1)).w;
+            if (width != 0.0) wear = kind == 5u ? tap(pictures.w, uv0, 0.0).z : 1.0 - tap(pictures.y, uv0, float4(1, 1, 1, 1)).w;
             float keep = 1.0 - wear * width, sharp = smooth3(saturate(2.0 * keep));
             tint = lerp(1.0, tint, amount * (sharp - keep) + keep);
-            uint at = constants + (edge >> 16) * 4u;
-            float3 other = linearOf(float3(matReal(at), matReal(at + 4u), matReal(at + 8u)));
+            float3 other = linearOf(matReal3(constants + (edge >> 16) * 4u));
             tint = lerp(tint, other, saturate(amount * smooth3(saturate(1.0 - 2.0 * wear * width))));
         }
     }
@@ -775,7 +788,8 @@ float3 titleGlow(uint row, uint record, uint instance, float facing)
 {
     Glow g = GLOWS[row];
     uint list = recordWord(record, 64), c = recordWord(record, 96);
-    float day = matReal(c + g.hour), night = matReal(c + g.hour + 4u);
+    float2 hours = matReal2(c + g.hour);
+    float day = hours.x, night = hours.y;
     float amount = night < 0.0 ? day : lerp(day, night, asfloat(world.Load(OFF_PATH + 492u)));
     if (!(amount > 0.0) || !isfinite(amount)) return 0.0;
     float3 paint = 1.0, light = (inRow(g.number) ? stateOfOne(instance, paint) : stateOf(instance)) * amount;
@@ -785,17 +799,17 @@ float3 titleGlow(uint row, uint record, uint instance, float facing)
     if (g.other != 255u && round(matReal(c + g.other)) != 0.0) uv = placed(coordinates(16u), g.number, instance, c);
     // (Two of them take no colour from their corners, and those of 358 and 158 is black to the rays.)
     float3 hue = g.number == 358u || g.number == 158u ? 0.0 : (g.number == 288u ? 1.0 : vertexColour(48u).rgb);
-    if (g.colour != 255u) hue *= float3(matReal(c + g.colour), matReal(c + g.colour + 4u), matReal(c + g.colour + 8u));
+    if (g.colour != 255u) hue *= matReal3(c + g.colour);
     if (g.picture != 255u)
     {
-        float2 r = float2(matReal(c + g.turn), matReal(c + g.turn + 4u));
+        float2 r = matReal2(c + g.turn);
         uv.at = float2(r.x * uv.at.x - r.y * uv.at.y, r.y * uv.at.x + r.x * uv.at.y);
         uv.e = float2(r.x * uv.e.x - r.y * uv.e.y, r.y * uv.e.x + r.x * uv.e.y);
         uv.f = float2(r.x * uv.f.x - r.y * uv.f.y, r.y * uv.f.x + r.x * uv.f.y);
         hue *= tap(matWord(list + g.picture), uv, 0.0).rgb;
     }
     if (g.mask != 255u) hue *= shown(g, list, c, instance);
-    float3 p = float3(matReal(c + g.power), matReal(c + g.power + 4u), matReal(c + g.power + 8u));
+    float3 p = matReal3(c + g.power);
     light *= select(p == 0.0, 1.0, pow(max(hue, 1e-8), p));
     float4 base = tap(matWord(list), uv0, float4(1, 1, 1, 1));
     // Cut out, where the material is: of 116 the corners say how dirty it is, not how much of it there is.
@@ -852,7 +866,7 @@ float3 roomLight(uint row, uint record, float3 n, float3 d, bool mirrored)
     if (two)
     {
         Uv over = coordinates(matReal(c + 24u) == 1.0 ? 56u : 12u);
-        float2 s = float2(matReal(c + 88u), matReal(c + 92u));
+        float2 s = matReal2(c + 88u);
         over.at = float2(over.at.x * s.x, 1.0 - s.y * (1.0 - over.at.y)); over.e *= s; over.f *= s;
         if (tap(matWord(list + 20u), over, 0.0).w > 0.98) return 0.0;
         light *= matReal(c + r.power) * tap(matWord(list + r.lamp), uv0, float4(1, 1, 1, 1)).rgb * lerp(1.0, base.rgb, saturate(matReal(c + r.glass + 12u)));

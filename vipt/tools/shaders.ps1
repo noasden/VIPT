@@ -8,6 +8,7 @@ $full="$(Split-Path $PSScriptRoot)\src\full_pt"
 if(!$Dxc){$Dxc=Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\dxc.exe" -ErrorAction SilentlyContinue | Sort-Object FullName | Select-Object -Last 1 -ExpandProperty FullName}
 if(!$Dxc){throw 'dxc.exe was not found: install the Windows SDK, or give its path with -Dxc.'}
 # file, entry, output, options
+# (-DONE_WALK: those that send rays from many places hold each kind of ray's loop once, as a function that is called: trace.hlsl)
 $jobs=@'
 path cellsFind cellsFind
 path paths paths
@@ -20,9 +21,9 @@ stages hints hints
 stages aim aim
 stages shoot shoot
 stages shade shade -DLIGHT_ONES
-stages shadeHeavy shadeHeavy -DHEAVY
+stages shadeHeavy shadeHeavy -DHEAVY -DONE_WALK
 stages leafSun leafSun
-stages goOn goOn -DGOING
+stages goOn goOn -DGOING -DONE_WALK
 stages settle settle
 stages choose choose
 stages look look
@@ -30,7 +31,7 @@ stages mix mix
 stages evenFind evenFind
 stages even even
 path skin skin
-path fog fog
+path fog fog -DONE_WALK
 path farKeep farKeep
 path farAge farAge
 path farAdd farAdd
@@ -83,7 +84,7 @@ pane glassPut glassPut -DPUT
 pane glassPut glassPutG -DPUT -DGIVEN
 glass glassFind glassFind
 glass glassTally glassTally
-glass glassTrace glassTrace
+glass glassTrace glassTrace -DONE_WALK
 glass glassMix glassMix
 pane waterBegin waterBegin -DWATER
 pane waterInputs waterInputs -DWATER
@@ -93,7 +94,7 @@ pane waterInputs waterInputsR -DWATER -DRAW
 pane waterPut waterPutR -DPUT -DWATER -DRAW
 glass waterFind waterFind -DWATER
 glass waterTally waterTally -DWATER
-glass waterTrace waterTrace -DWATER
+glass waterTrace waterTrace -DWATER -DONE_WALK
 glass waterMix waterMix -DWATER
 '@ -split "`r?`n" | Where-Object {$_} | ForEach-Object {,($_ -split ' ')}
 # Those that ask where the title's buffers begin, once more for builds that find its views by number (starts.hlsli).

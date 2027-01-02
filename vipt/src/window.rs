@@ -1,6 +1,6 @@
 //! The menu of F1: a small window of our own over the game's, so that no host has to draw it.
 //!
-//! While it is open it has the keyboard and the mouse, and the game gets neither. It closes with F1, Escape or a click on the game.
+//! While it is open it has the keyboard and the mouse, and the game gets neither, nor its controllers. It closes with F1, Escape or a click on the game.
 //!
 //! The line between the halves of F2 is a window too: drawn into the light it went through Ray Reconstruction and the generated
 //! pictures, and left a trail.
@@ -42,6 +42,10 @@ static CHANGED: AtomicBool = AtomicBool::new(false);
 /// The menu has the keys. The host gives the game all that are down while any window of its program is in front,
 /// and the menu is one: with it open the arrows also took out the player's phone.
 static KEYS_ARE_OURS: AtomicBool = AtomicBool::new(false);
+/// (And the controllers: `pads.rs`.)
+pub fn keys_are_ours() -> bool {
+    KEYS_ARE_OURS.load(Relaxed)
+}
 static KEY_STATE: AtomicUsize = AtomicUsize::new(0);
 unsafe extern "system" fn key_state(key: i32) -> i16 {
     if KEYS_ARE_OURS.load(Relaxed) {
@@ -59,7 +63,7 @@ pub fn begin() {
     if let Some(module) = crate::watch::module() {
         // SAFETY: the host's own module; ours takes the same argument.
         let kept = unsafe { crate::hook::import(module, "user32.dll", "GetAsyncKeyState", key_state as *const () as usize, &KEY_STATE) };
-        tracing::info!(kept, "the menu keeps its keys from the game");
+        tracing::info!(kept, xinput = crate::pads::xinput(), "the menu keeps its keys from the game");
     }
     let _ = std::thread::Builder::new().name("vipt-menu".into()).spawn(run);
 }
